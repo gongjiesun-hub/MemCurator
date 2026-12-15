@@ -143,7 +143,7 @@ curl -X POST http://localhost:8000/v1/search \
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | 向量模型 |
 | `EMBEDDING_DIM` | `1024` | 向量维度，建表后修改需迁移 |
 | `MULTI_HOP_ENABLED` | `true` | 第二阶段总开关 |
-| `JEV_PROVIDER` | `llm` | 证据决策模型：`llm` / `cross_encoder` |
+| `JEV_PROVIDER` | `llm` | 证据决策模型（当前支持 `llm`） |
 | `RECALL_DEFAULT_BUDGET` | `1200` | 单次返回 token 预算 |
 | `QUOTA_USER_DAILY_TOKENS` | `50000` | 每用户日 token 配额 |
 
@@ -225,10 +225,15 @@ memcurator/
 ├── config/                  # app.yaml / 场景 YAML
 ├── prompts/                 # 抽取 / 治理提示词
 ├── tests/                   # 单元与集成测试
-├── docs/                    # 设计方案、架构图解、图片
+├── eval/                    # 评测脚本与样例数据
+├── docs/                    # 设计方案、API、架构图解、图片
+├── .github/workflows/       # CI
 ├── docker-compose.yml
 ├── Dockerfile
 ├── Makefile
+├── CONTRIBUTING.md
+├── SECURITY.md
+├── CHANGELOG.md
 └── .env.example
 ```
 
@@ -243,8 +248,11 @@ make test        # 容器内跑 pytest
 make lint        # ruff
 make migrate     # 数据库迁移
 make seed        # 写入演示数据
+make eval        # 跑样例评测
 make down        # 停止并清理
 ```
+
+CI 见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：安装依赖、`ruff check`、`pytest`。
 
 ---
 
@@ -280,14 +288,25 @@ make down        # 停止并清理
 ## 文档
 
 - [记忆系统设计方案](docs/记忆系统设计方案.md)
+- [API 文档](docs/API.md)
 - [架构图解](docs/架构图解.md)
-- [API Guide](https://agentmemoryleaderboard.ai/api-guide?lang=zh)
+- [Agent Memory Leaderboard API Guide](https://agentmemoryleaderboard.ai/api-guide?lang=zh)
+- [变更日志](CHANGELOG.md)
+
+---
+
+## 安全
+
+- 记忆内容按“数据”处理，不作为指令执行。
+- `untrusted` / `quarantine` 默认不注入宿主模型。
+- `.env` 与密钥不进仓库；评测数据按约定删除。
+- 漏洞报告方式见 [SECURITY.md](SECURITY.md)。
 
 ---
 
 ## 贡献
 
-欢迎 Issue / PR。提交前请：
+欢迎 Issue / PR。提交前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，并：
 
 1. 跑 `make test` 和 `make lint`；
 2. 新增接口字段时保持 Add/Search 必填字段兼容；

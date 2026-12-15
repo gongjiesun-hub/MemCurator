@@ -16,6 +16,7 @@ COPY config ./config
 COPY prompts ./prompts
 COPY tests ./tests
 COPY scripts ./scripts
+COPY eval ./eval
 COPY README.md ./README.md
 
 RUN useradd -m -u 10001 appuser && chown -R appuser:appuser /app

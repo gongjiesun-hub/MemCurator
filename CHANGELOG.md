@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+- Add / Search 两个接口，契约对齐 Agent Memory Leaderboard。
+- L1-L5 记忆分层：证据、记忆（含画像）、片段摘要、主题状态、技能与经验。
+- 双时态、去重合并、覆盖失效、画像渲染、艾宾浩斯衰减。
+- 关键词 + 向量 + 画像 + 片段多路召回，排名融合与预算打包。
+- 第二阶段证据决策模型 + 缺失原子定向补取（LLM 规划器）。
+- Docker Compose 一键启动：API、worker、PostgreSQL/pgvector、Redis。
+- 单元测试、Ruff、CI、Apache-2.0 License。

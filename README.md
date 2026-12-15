@@ -49,58 +49,7 @@ MemCurator 是一个面向 AI Agent 的长期记忆服务。它把对话中的�
 
 ## 架构
 
-```mermaid
-flowchart TB
-  U["用户 / 智能体"]
-
-  subgraph API["接入层"]
-    A["鉴权 · 幂等 · 清洗 · 限流"]
-  end
-
-  subgraph SVC["服务层"]
-    W["写入服务<br/>证据落库 · 同步索引"]
-    R["召回服务<br/>改写 · 多路召回 · 决策补取 · 重排"]
-  end
-
-  subgraph MEM["记忆库"]
-    L1["L1 证据"]
-    L2["L2 记忆（含画像）"]
-    L3["L3 片段摘要"]
-    L4["L4 主题状态"]
-    L5["L5 技能与经验"]
-  end
-
-  subgraph ASYNC["后台处理"]
-    Q["任务队列"]
-    WK["Worker<br/>抽取 · 去重 · 冲突 · 归纳 · 衰减"]
-    M["大模型 / 向量模型"]
-  end
-
-  U --> A
-  A --> W
-  A --> R
-  W --> L1
-  W --> Q
-  R --> L1
-  R --> L2
-  R --> L3
-  R --> L4
-  R --> L5
-  Q --> WK
-  WK --> L2
-  WK --> L3
-  WK --> L4
-  WK --> L5
-  WK --> M
-  R --> M
-
-  classDef core fill:#EFF6FF,stroke:#2563EB,color:#0F172A
-  classDef mem fill:#F5F3FF,stroke:#7C3AED,color:#0F172A
-  classDef async fill:#FFF7ED,stroke:#EA580C,color:#0F172A
-  class A,W,R core
-  class L1,L2,L3,L4,L5 mem
-  class Q,WK,M async
-```
+![整体架构](docs/images/architecture.png)
 
 ---
 
@@ -108,65 +57,15 @@ flowchart TB
 
 ### 写入
 
-```mermaid
-flowchart TB
-  A["写入请求"] --> B["鉴权 · 幂等 · 清洗"]
-  B --> C["L1 证据落库"]
-  C --> D["同步索引<br/>关键词 + 向量"]
-  C --> E["创建抽取批次"]
-  E --> F["后台 Worker"]
-  F --> G["L2 记忆（含画像）"]
-  F --> H["L3 片段摘要"]
-  G --> I["去重 · 冲突 · 覆盖失效"]
-  H --> I
-  I --> J["记忆库"]
-
-  classDef core fill:#EFF6FF,stroke:#2563EB,color:#0F172A
-  classDef async fill:#FFF7ED,stroke:#EA580C,color:#0F172A
-  class A,B,C,D,I,J core
-  class E,F,G,H async
-```
+![写入流程](docs/images/write-flow.png)
 
 ### 召回
 
-```mermaid
-flowchart TB
-  Q["用户问题"] --> R["改写 · 时间归一化"]
-  R --> S["第一阶段：多路召回<br/>关键词 · 向量 · 画像 · 片段 · 关系图"]
-  S --> P["候选原子 / 片段"]
-  P --> D{"证据是否足够？"}
-  D -->|"足够"| F["融合 · 过滤 · 重排"]
-  D -->|"不足"| M["决策模型<br/>缺哪些原子 · 下一跳查询"]
-  M --> H["第二阶段：定向补取"]
-  H --> V["关联校验"]
-  V --> F
-  F --> O["返回 Top-K 或弃答"]
-
-  classDef core fill:#EFF6FF,stroke:#2563EB,color:#0F172A
-  classDef decide fill:#FFF7ED,stroke:#EA580C,color:#0F172A
-  classDef ok fill:#ECFDF5,stroke:#059669,color:#0F172A
-  class Q,R,S,P core
-  class D,M,H,V decide
-  class F,O ok
-```
+![召回流程](docs/images/recall-flow.png)
 
 ### 夜间巩固（Dreaming）
 
-```mermaid
-flowchart TB
-  T["定时 / 材料足够"] --> I["读取 L2 / L3 / L4"]
-  I --> C["跨会话聚类"]
-  C --> T4["主题归纳 → L4"]
-  T4 --> E["技能与经验归纳 → L5"]
-  E --> B["信念演化 · 跨域关联"]
-  B --> V["复核"]
-  V --> W["写回 L4 / L5"]
-
-  classDef core fill:#EFF6FF,stroke:#2563EB,color:#0F172A
-  classDef out fill:#ECFDF5,stroke:#059669,color:#0F172A
-  class T,I,C,B,V core
-  class T4,E,W out
-```
+![夜间巩固](docs/images/dreaming-flow.png)
 
 ---
 
@@ -284,6 +183,7 @@ memcurator/
 ├── prompts/                 # 抽取 / 治理提示词
 ├── tests/                   # 单元测试
 ├── eval/                    # 评测脚本与样例
+├── scripts/                 # 架构图生成脚本
 ├── docs/                    # 设计方案、API、架构图解
 ├── .github/workflows/       # CI
 ├── docker-compose.yml

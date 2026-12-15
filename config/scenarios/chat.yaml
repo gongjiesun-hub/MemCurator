@@ -1,0 +1,27 @@
+key: chat
+name: 聊天记忆
+description: 用户偏好、事件、关系、计划与闲聊中的长期信息
+
+ingest:
+  extract_levels: [L2, L3]
+  buffer:
+    max_messages: 30
+    max_tokens: 12000
+    idle_seconds: 600
+    flush_on_task_end: true
+
+extract:
+  L2:
+    prompt: prompts/chat/extract_atoms.txt
+    kinds: [fact, preference, event, plan, constraint, identity_fact]
+  L3:
+    prompt: prompts/chat/extract_atoms.txt
+
+recall:
+  multi_hop: auto
+  level_weights: {L2: 1.0, L3: 0.9, L4: 0.8, L5: 0.5}
+  always_include: [profile]
+
+dreaming:
+  theme_induction: true
+  playbook_induction: false

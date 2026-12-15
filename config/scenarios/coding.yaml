@@ -1,0 +1,20 @@
+key: coding
+name: 编码记忆
+description: 代码为什么这样改、失败路径、修复、约定与可复用经验
+
+ingest:
+  extract_levels: [L2, L3]
+  buffer:
+    max_messages: 40
+    max_tokens: 16000
+    idle_seconds: 600
+
+recall:
+  multi_hop: auto
+  level_weights: {L2: 1.0, L3: 0.9, L4: 1.0, L5: 1.15}
+
+dreaming:
+  theme_induction: true
+  playbook_induction: true
+  playbook_scope: [coding]
+  min_support_episodes: 2

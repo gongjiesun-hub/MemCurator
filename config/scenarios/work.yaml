@@ -1,0 +1,19 @@
+key: work
+name: 工作记忆
+description: 任务目标、约束、决定、阶段结果与可复用经验
+
+ingest:
+  extract_levels: [L2, L3]
+  buffer:
+    max_messages: 40
+    max_tokens: 16000
+    idle_seconds: 600
+
+recall:
+  multi_hop: auto
+  level_weights: {L2: 1.0, L3: 1.0, L4: 1.0, L5: 1.1}
+
+dreaming:
+  theme_induction: true
+  playbook_induction: true
+  playbook_scope: [work]

@@ -1,0 +1,63 @@
+"""Embedding client: OpenAI-compatible HTTP or local deterministic hash fallback."""
+from __future__ import annotations
+
+import hashlib
+import logging
+import math
+import re
+
+import httpx
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+_TOKEN_RE = re.compile(r"[\w一-鿿]+")
+
+
+def hash_embedding(text: str, dim: int | None = None) -> list[float]:
+    dim = dim or settings.embedding_dim
+    vec = [0.0] * dim
+    tokens = _TOKEN_RE.findall(text.lower())
+    if not tokens:
+        return vec
+    for token in tokens:
+        for n in range(1, min(3, len(token)) + 1):
+            gram = token[:n]
+            idx = int(hashlib.sha256(gram.encode("utf-8")).hexdigest(), 16) % dim
+            vec[idx] += 1.0
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [v / norm for v in vec]
+
+
+class EmbeddingClient:
+    @property
+    def enabled(self) -> bool:
+        return settings.embedding_enabled
+
+    @property
+    def dim(self) -> int:
+        return settings.embedding_dim
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if not self.enabled:
+            return [hash_embedding(text) for text in texts]
+        try:
+            async with httpx.AsyncClient(timeout=30) as client:
+                resp = await client.post(
+                    f"{settings.embedding_base_url.rstrip('/')}/embeddings",
+                    headers={"Authorization": f"Bearer {settings.embedding_api_key}"},
+                    json={"model": settings.embedding_model, "input": texts},
+                )
+                resp.raise_for_status()
+                data = resp.json()["data"]
+                return [item["embedding"] for item in data]
+        except Exception as exc:
+            logger.warning("embedding failed, falling back to hash: %s", exc)
+            return [hash_embedding(text) for text in texts]
+
+    async def embed_one(self, text: str) -> list[float]:
+        return (await self.embed([text]))[0]
+
+
+embedding = EmbeddingClient()

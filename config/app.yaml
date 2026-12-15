@@ -1,0 +1,52 @@
+recall:
+  default_budget: 1200
+  min_budget: 300
+  max_budget: 4000
+  budget_enforce: true
+  token_safety_ratio: 0.9
+  abstain_min_score: 0.35
+  budget_by_intent:
+    fact_lookup:
+      profile: 0.20
+      experience: 0.05
+      facts: 0.45
+      episodes: 0.20
+      themes: 0.10
+    preference:
+      profile: 0.35
+      experience: 0.05
+      facts: 0.40
+      episodes: 0.10
+      themes: 0.10
+    event_recall:
+      profile: 0.15
+      experience: 0.05
+      facts: 0.25
+      episodes: 0.45
+      themes: 0.10
+    experience:
+      profile: 0.15
+      experience: 0.50
+      facts: 0.20
+      episodes: 0.10
+      themes: 0.05
+
+multi_hop:
+  enabled: true
+  first_hop: hybrid
+  second_hop: hybrid
+  candidates: 100
+  seed_topk: 10
+  max_hops: 2
+  deadline_ms: 1200
+  bridge_terms_max: 10
+  query_variants: 3
+  bridge_validation: true
+
+governance:
+  dedup_sim_auto_merge: 0.97
+  dedup_sim_judge: 0.88
+  decay_s0_days: 7
+  decay_archive_threshold: 0.15
+  decay_archive_min_days: 90
+  decay_min_importance: 0.4

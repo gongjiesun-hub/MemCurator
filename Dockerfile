@@ -15,7 +15,6 @@ COPY alembic ./alembic
 COPY config ./config
 COPY prompts ./prompts
 COPY tests ./tests
-COPY scripts ./scripts
 COPY eval ./eval
 COPY README.md ./README.md
 

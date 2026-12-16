@@ -368,7 +368,7 @@ def architecture():
     d.card(
         880, 346, 520, 158,
         "召回服务",
-        ["查询理解 · 多路召回", "证据判定 · 定向补查", "排序融合 · 预算控制"],
+        ["多路召回 · JEV 判定", "LLM 多跳 · 定向补查", "排序融合 · 预算控制"],
         accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=22, body_size=15,
     )
 
@@ -512,81 +512,80 @@ def write_flow():
 
 
 def recall_flow():
-    d = Diagram(1600, 1000)
-    d.title_block("召回流程", "两阶段检索：多路召回与证据判定，必要时定向补查后统一返回")
+    d = Diagram(1600, 960)
+    d.title_block("召回流程", "两阶段检索：JEV 前置判定，证据不足时由 LLM 规划多跳补查，单次最多 2 次决策请求")
 
     mx, mw = 250, 720
     cx = mx + mw / 2
-    card_h = 78
 
-    d.numbered_card(mx, 148, mw, card_h, 1, "查询理解", "指代消解 · 时间归一化 · 查询扩展", accent=BLUE, title_size=19, body_size=14)
-    d.arrow([(cx, 226), (cx, 260)])
+    d.numbered_card(mx, 148, mw, 76, 1, "查询预处理", "空白归一化 · 多选选项拼接（可选）", accent=BLUE, title_size=19, body_size=14)
+    d.arrow([(cx, 224), (cx, 256)])
 
     d.numbered_card(
-        mx, 260, mw, 126, 2, "第一轮 · 多路召回",
-        ["关键词检索 · 向量检索 · 画像 · 片段摘要 · 主题与关系", "多路并行检索，汇总为候选记忆"],
+        mx, 256, mw, 112, 2, "第一轮 · 多路召回",
+        ["关键词检索 + 向量检索：L1 证据 / L2 记忆 / L3 片段摘要"],
         accent=BLUE, title_size=19, body_size=14,
     )
-    d.arrow([(cx, 386), (cx, 420)])
+    d.arrow([(cx, 368), (cx, 400)])
 
-    d.numbered_card(mx, 420, mw, card_h, 3, "候选融合", "RRF 排名融合，生成统一候选集", accent=BLUE, title_size=19, body_size=14)
-    d.arrow([(cx, 498), (cx, 532)])
+    d.numbered_card(mx, 400, mw, 76, 3, "候选融合与重排", "RRF 取 Top 50，启发式重排取 Top 15 送判定", accent=BLUE, title_size=19, body_size=14)
+    d.arrow([(cx, 476), (cx, 508)])
 
     d.numbered_card(
-        mx, 532, mw, 88, 4, "证据充分性判定",
-        "决策模型判断当前证据是否足以回答，并识别缺失项",
+        mx, 508, mw, 88, 4, "JEV 证据判定",
+        "快速判断当前证据是否足以回答；充分则直接进入收口",
         accent=AMBER, fill=AMBER_T, border=AMBER_BORDER, title_size=19, body_size=14,
     )
 
-    # Side panel: optional gap retrieval
-    px, py, pw, ph = 1040, 500, 460, 400
+    # Side panel: optional LLM multi-hop
+    px, py, pw, ph = 1040, 430, 460, 388
     d.rrect(px, py, pw, ph, radius=18, fill=AMBER_T, outline=AMBER_BORDER, width=1.4)
-    d.text(px + 28, py + 32, "定向补查（可选）", size=18, bold=True, color=AMBER, anchor="lm")
-    d.text(px + 28, py + 58, "仅在证据不足时触发", size=13, color=MUTED, anchor="lm")
+    d.text(px + 28, py + 32, "5. 多跳补查（可选）", size=18, bold=True, color=AMBER, anchor="lm")
+    d.text(px + 28, py + 58, "仅在 JEV 判定不足时触发，最多 1 次 LLM 请求", size=13, color=MUTED, anchor="lm")
 
     side_cards = [
-        ("缺口识别", "确定缺失的实体、关系或时间，生成下一跳查询"),
-        ("定向检索", "围绕缺失内容补充召回相关证据"),
-        ("关联校验", "校验新证据与已有证据的关联后合并候选"),
+        ("LLM 规划", "读取首轮 Top 15，合并锚点、关系与属性为 1 条查询"),
+        ("定向检索", "仅检索 1 次：L1 / L2 各取 10，锚点校验并去重"),
+        ("筛选与合并", "RRF 取 Top 5 补充候选，与首轮 15 条合并共 20 条"),
     ]
-    sx, sw, sh, sgap = px + 30, pw - 60, 86, 20
-    sy = py + 82
+    sx, sw, sh, sgap = px + 30, pw - 60, 84, 16
+    sy = py + 80
     for i, (title, body) in enumerate(side_cards):
         yy = sy + i * (sh + sgap)
         d.mini_card(sx, yy, sw, sh, title, body, accent=AMBER, border=AMBER_BORDER)
         if i < len(side_cards) - 1:
             d.arrow([(sx + sw / 2, yy + sh), (sx + sw / 2, yy + sh + sgap)], color=AMBER, width=1.8)
 
-    # branch from decision to side panel
-    dec_cy = 532 + 44
+    # branch from JEV decision to side panel
+    dec_cy = 508 + 44
     first_side_cy = sy + sh / 2
     path_x = 1005
     d.arrow([(mx + mw, dec_cy), (path_x, dec_cy), (path_x, first_side_cy), (sx, first_side_cy)], color=AMBER, dashed=True)
     d.label(1005, dec_cy - 22, "不足", size=13, color=AMBER, bold=True)
 
-    # main continue: sufficient
-    d.arrow([(cx, 620), (cx, 700)])
-    d.label(cx, 660, "充分", size=13, color=TEAL, bold=True)
+    # sufficient path skips LLM multi-hop
+    d.arrow([(cx, 596), (cx, 660)])
+    d.label(cx, 628, "充分", size=13, color=TEAL, bold=True)
 
     # merge back from side panel to filtering step
     last_side_cy = sy + 2 * (sh + sgap) + sh / 2
-    step5_cy = 700 + 46
+    step6_cy = 660 + 44
     merge_x = 1005
     d.arrow(
-        [(sx, last_side_cy), (merge_x, last_side_cy), (merge_x, step5_cy), (mx + mw, step5_cy)],
+        [(sx, last_side_cy), (merge_x, last_side_cy), (merge_x, step6_cy), (mx + mw, step6_cy)],
         color=AMBER, dashed=True, width=1.8,
     )
-    d.label(merge_x, last_side_cy - 28, "合并", size=13, color=AMBER, bold=True)
+    d.label(merge_x, last_side_cy - 26, "合并", size=13, color=AMBER, bold=True)
 
     d.numbered_card(
-        mx, 700, mw, 92, 5, "过滤与重排",
+        mx, 660, mw, 88, 6, "过滤与重排",
         "统一指向去重 · 时效与冲突过滤 · 相关性重排",
         accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=19, body_size=14,
     )
-    d.arrow([(cx, 792), (cx, 826)])
+    d.arrow([(cx, 748), (cx, 780)])
 
     d.numbered_card(
-        mx, 826, mw, 106, 6, "预算控制与结果输出",
+        mx, 780, mw, 106, 7, "预算控制与结果输出",
         ["按 Token 预算截断，返回排序后的 Top K 记忆", "附带证据与时间信息；证据不足时明确弃答"],
         accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=19, body_size=14,
     )

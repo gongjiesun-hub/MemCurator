@@ -51,7 +51,11 @@ class Settings(BaseSettings):
     multi_hop_enabled: bool = True
     multi_hop_default: str = "auto"
     multi_hop_candidates: int = 100
-    multi_hop_seed_topk: int = 10
+    multi_hop_rerank_pool: int = 50
+    multi_hop_seed_topk: int = 15
+    multi_hop_hop2_search_limit: int = 10
+    multi_hop_hop2_pool: int = 10
+    multi_hop_result_topk: int = 5
     multi_hop_max_hops: int = 2
     multi_hop_deadline_ms: int = 1200
     multi_hop_bridge_terms_max: int = 10
@@ -60,7 +64,7 @@ class Settings(BaseSettings):
     bridge_validation: bool = True
     relation_intent: bool = True
 
-    jev_provider: str = "heuristic"
+    jev_provider: str = "llm"
     jev_base_url: str = ""
     jev_api_key: str = ""
     jev_model: str = ""

@@ -7,7 +7,7 @@
   "sufficient": true/false,
   "missing_slots": [],
   "next_entities": [],
-  "next_queries": [],
+  "next_query": "",
   "bridge_type": "entity|time|causal|semantic",
   "confidence": 0-1
 }

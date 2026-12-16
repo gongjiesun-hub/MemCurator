@@ -13,6 +13,7 @@ from app.schemas.search import SearchDataItem, SearchMeta, SearchRequest, Search
 from app.services.embedding.client import embedding
 from app.services.llm.client import llm
 from app.services.recall.gap import plan_gap
+from app.services.recall.jev import jev
 from app.services.recall.query import approx_tokens, rrf_fuse
 from app.services.recall.retrievers import (
     get_profile,
@@ -50,6 +51,11 @@ def _final_score(candidate: dict) -> float:
     )
 
 
+def _rerank_candidates(candidates: list[dict]) -> list[dict]:
+    """Heuristic rerank: RRF plus memory quality and recency priors."""
+    return sorted(candidates, key=_final_score, reverse=True)
+
+
 def _context(profile: dict | None, items: list[dict]) -> str:
     lines = ["<memory_context>"]
     if profile and profile.get("content"):
@@ -84,60 +90,90 @@ async def run_search(
 
     channels = {}
     channels["evidence"] = await search_evidence(
-        session, tenant_id, req.user_id, retrieval_query, query_vec, limit=50, session_id=None
+        session, tenant_id, req.user_id, retrieval_query, query_vec, limit=40, session_id=None
     )
     channels["items"] = await search_items(
-        session, tenant_id, req.user_id, retrieval_query, query_vec, limit=50
+        session, tenant_id, req.user_id, retrieval_query, query_vec, limit=40
     )
     channels["episodes"] = await search_episodes(
-        session, tenant_id, req.user_id, retrieval_query, query_vec, limit=20
+        session, tenant_id, req.user_id, retrieval_query, query_vec, limit=15
     )
     merged = rrf_fuse(channels)
+    rrf_pool = merged[: settings.multi_hop_rerank_pool]
+    reranked_pool = _rerank_candidates(rrf_pool)
+    stage1_candidates = reranked_pool[: settings.multi_hop_seed_topk]
+    merged = stage1_candidates
 
     profile = await get_profile(session, tenant_id, req.user_id)
     hops = 1
     planner: dict | None = None
-    after_plan: dict | None = None
+    jev_verdict: dict | None = None
     multi_hop_allowed = (
         settings.multi_hop_enabled
         and req.recall_options.multi_hop != "off"
-        and llm.enabled
         and bool(merged)
     )
     h2: list[dict] = []
     if multi_hop_allowed:
-        planner = await plan_gap(query, merged[: settings.multi_hop_seed_topk])
-        if planner and not planner.get("sufficient") and planner.get("next_queries"):
-            anchors = [str(a) for a in planner.get("next_entities") or [] if str(a).strip()]
-            for hop_query in planner["next_queries"][:3]:
+        seed_candidates = stage1_candidates
+        judged_sufficient = False
+        if jev.enabled:
+            jev_verdict = await jev.judge(query, seed_candidates)
+            if jev_verdict is not None:
+                judged_sufficient = (
+                    bool(jev_verdict.get("sufficient"))
+                    and float(jev_verdict.get("confidence") or 0.0) >= settings.jev_threshold
+                )
+        # JEV is the fast gate. Only when it is unavailable or says the evidence
+        # is insufficient do we spend a generative LLM call on multi-hop planning.
+        if not judged_sufficient and llm.enabled:
+            planner = await plan_gap(query, seed_candidates)
+            if planner and not planner.get("sufficient") and planner.get("next_queries"):
+                anchors = [str(a) for a in planner.get("next_entities") or [] if str(a).strip()]
+                hop_query = str(planner["next_queries"][0])
                 try:
                     hop_vec = await embedding.embed_one(hop_query)
                 except Exception:
                     hop_vec = None
+                # One planning query => one retrieval round against L1 and L2.
                 ev = await search_evidence(
-                    session, tenant_id, req.user_id, hop_query, hop_vec, limit=20
+                    session,
+                    tenant_id,
+                    req.user_id,
+                    hop_query,
+                    hop_vec,
+                    limit=settings.multi_hop_hop2_search_limit,
                 )
                 items = await search_items(
-                    session, tenant_id, req.user_id, hop_query, hop_vec, limit=20
+                    session,
+                    tenant_id,
+                    req.user_id,
+                    hop_query,
+                    hop_vec,
+                    limit=settings.multi_hop_hop2_search_limit,
                 )
-                for candidate in [*ev, *items]:
+                ev2: list[dict] = []
+                items2: list[dict] = []
+                for candidate in ev:
                     content = _normalize_text(candidate.get("content", ""))
                     if anchors and not any(a in content for a in anchors):
                         continue
                     candidate["hop"] = 2
                     candidate["score"] = float(candidate.get("score") or 0.0) * 0.85
-                    h2.append(candidate)
-            if h2:
-                hops = 2
-                merged = rrf_fuse(
-                    {
-                        "evidence": channels["evidence"],
-                        "items": channels["items"],
-                        "episodes": channels["episodes"],
-                        "hop2": h2,
-                    }
-                )
-                after_plan = await plan_gap(query, merged[: settings.multi_hop_seed_topk])
+                    ev2.append(candidate)
+                for candidate in items:
+                    content = _normalize_text(candidate.get("content", ""))
+                    if anchors and not any(a in content for a in anchors):
+                        continue
+                    candidate["hop"] = 2
+                    candidate["score"] = float(candidate.get("score") or 0.0) * 0.85
+                    items2.append(candidate)
+                if ev2 or items2:
+                    h2_ranked = rrf_fuse({"evidence": ev2, "items": items2})
+                    h2_pool = h2_ranked[: settings.multi_hop_hop2_pool]
+                    h2 = h2_pool[: settings.multi_hop_result_topk]
+                    hops = 2
+                    merged = rrf_fuse({"stage1": stage1_candidates, "hop2": h2})
 
     # Deduplicate by normalized content; keep the highest-scoring representation.
     by_content: dict[str, dict] = {}
@@ -179,7 +215,7 @@ async def run_search(
         if len(selected) >= top_k:
             break
 
-    planner_info = after_plan or planner or {}
+    planner_info = planner or {}
     missing = [
         str(x)
         for x in (planner_info.get("missing_atoms") or planner_info.get("missing_slots") or [])
@@ -196,8 +232,11 @@ async def run_search(
         if _normalize_text(c.get("content", ""))
     ]
 
-    if req.recall_options.abstain_policy == "strict" and planner_info and not planner_info.get(
-        "sufficient", True
+    if (
+        req.recall_options.abstain_policy == "strict"
+        and hops == 1
+        and planner_info
+        and not planner_info.get("sufficient", True)
     ):
         data = []
     abstained = not data
@@ -233,8 +272,9 @@ async def run_search(
             "returned": len(data),
             "hops": hops,
             "multi_hop": hops > 1,
+            "jev": jev_verdict,
             "planner": planner,
-            "after_plan": after_plan,
+            "after_plan": None,
             "latency_ms": latency_ms,
             "degraded": False,
         },

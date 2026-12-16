@@ -41,7 +41,7 @@ MemCurator 是一个面向 AI Agent 的长期记忆服务。它把对话中的�
 - **双时态**：事件时间、系统记录时间、有效区间分开；支持历史查询、覆盖失效与过期检查。
 - **治理闭环**：去重、合并、冲突消解、覆盖链、画像渲染、艾宾浩斯衰减与归档。
 - **混合检索**：关键词（PostgreSQL FTS）+ 向量（pgvector）+ 画像 + 片段 + 关系图，排名融合后重排。
-- **两阶段召回**：第一阶段多路召回；第二阶段由证据决策模型判断是否缺信息，缺什么就定向补哪一跳。
+- **两阶段召回**：第一阶段多路混合召回，RRF 取 Top 50 后重排取 Top 15；第二阶段先由 JEV 模型快速判定证据是否充分，不足时由 LLM 输出 1 条综合查询并只补查一次，经 RRF 取 Top 5 与第一阶段合并（最多 20 条），单次请求最多 2 次决策模型调用。
 - **本地优先**：`docker compose up -d` 一键起 API、worker、PostgreSQL、Redis；模型配置全部进 `.env`。
 - **安全可控**：来源/信任分级、指令性文本检测、租户隔离、审计、删除级联与配额控制。
 
@@ -51,6 +51,8 @@ MemCurator 是一个面向 AI Agent 的长期记忆服务。它把对话中的�
 
 ![整体架构](docs/images/architecture.png)
 
+服务由 API、Worker、PostgreSQL + pgvector、Redis 组成；LLM / Embedding 通过 OpenAI 兼容协议接入。
+
 ---
 
 ## 写入与召回流程
@@ -59,13 +61,19 @@ MemCurator 是一个面向 AI Agent 的长期记忆服务。它把对话中的�
 
 ![写入流程](docs/images/write-flow.png)
 
+原始证据同步落库并建立索引，写入完成后即可检索；L2 / L3 抽取、去重与治理在后台异步完成。
+
 ### 召回
 
 ![召回流程](docs/images/recall-flow.png)
 
+第一阶段以关键词与向量并行召回 L1 / L2 / L3（L1/L2 每路 40 条、L3 每路 15 条），RRF 融合取 Top 50，重排后取 Top 15；JEV 判定证据不足时，由 LLM 输出 1 条综合查询并只补查一次，取候选池 Top 10 再经 RRF 取 Top 5，与第一阶段 15 条合并（最多 20 条）。
+
 ### 夜间巩固（Dreaming）
 
 ![夜间巩固](docs/images/dreaming-flow.png)
+
+Dreaming 读取 L2 / L3 与已有 L4，周期性归纳 L4 主题状态和 L5 技能与经验。
 
 ---
 
@@ -144,7 +152,15 @@ curl -X POST http://localhost:8000/v1/search \
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | 向量模型 |
 | `EMBEDDING_DIM` | `1024` | 向量维度，建表后修改需迁移 |
 | `MULTI_HOP_ENABLED` | `true` | 第二阶段总开关 |
-| `JEV_PROVIDER` | `llm` | 证据决策模型（当前支持 `llm`） |
+| `MULTI_HOP_RERANK_POOL` | `50` | RRF 后进入重排的候选数 |
+| `MULTI_HOP_SEED_TOPK` | `15` | 重排后送入决策模型的候选数 |
+| `MULTI_HOP_HOP2_SEARCH_LIMIT` | `10` | 第二阶段单次查询在 L1 / L2 各自的检索条数 |
+| `MULTI_HOP_HOP2_POOL` | `10` | 第二阶段 RRF 后进入筛选的候选池大小 |
+| `MULTI_HOP_RESULT_TOPK` | `5` | 第二阶段最终保留的补充候选数 |
+| `JEV_PROVIDER` | `llm` | 第二阶段前置证据判定模型（当前支持 `llm`） |
+| `JEV_BASE_URL` / `JEV_API_KEY` / `JEV_MODEL` | 空 | 独立 JEV 端点与模型；留空复用 LLM 配置 |
+| `JEV_THRESHOLD` | `0.55` | JEV 判定充分的置信度阈值 |
+| `JEV_TIMEOUT_MS` | `800` | JEV 单次判定超时 |
 | `RECALL_DEFAULT_BUDGET` | `1200` | 单次返回 token 预算 |
 | `QUOTA_USER_DAILY_TOKENS` | `50000` | 每用户日 token 配额 |
 

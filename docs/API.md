@@ -68,7 +68,7 @@
 
 - `data` 按检索排名返回，可为空数组。
 - `content` 非空；`score` 越高越相关；`created_at` 为来源/持久化时间。
-- `meta` 是扩展字段，包含查询分析、缺失原子、预算与调用链信息；`trace.jev`、`trace.planner` 记录第二阶段判定结果。
+- `meta` 是扩展字段，包含查询分析、缺失原子、预算与调用链信息；`trace.jev`、`trace.planner` 记录第二阶段判定结果，`trace.candidates` / `trace.deduped` 记录去重前后候选数。
 
 ## 错误
 

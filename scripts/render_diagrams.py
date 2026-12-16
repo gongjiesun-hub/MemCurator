@@ -579,7 +579,7 @@ def recall_flow():
 
     d.numbered_card(
         mx, 660, mw, 88, 6, "过滤与重排",
-        "统一指向去重 · 时效与冲突过滤 · 相关性重排",
+        "跨层证据去重 · 时效与冲突过滤 · 相关性重排",
         accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=19, body_size=14,
     )
     d.arrow([(cx, 748), (cx, 780)])

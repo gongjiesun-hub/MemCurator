@@ -200,6 +200,7 @@ def _item_dict(item: Item, score: float, channel: str) -> dict:
         "confidence": item.confidence,
         "level": item.level,
         "title": item.title,
+        "source_refs": item.source_refs or [],
         channel: score,
     }
 
@@ -217,6 +218,9 @@ def _episode_dict(ep: Episode, score: float, channel: str) -> dict:
         "confidence": ep.confidence,
         "level": 3,
         "title": ep.title,
+        "session_id": ep.session_id,
+        "start_seq": ep.start_seq,
+        "end_seq": ep.end_seq,
         channel: score,
     }
 

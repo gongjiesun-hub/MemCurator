@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     recall_max_budget: int = 4000
     recall_budget_enforce: bool = True
     recall_token_safety_ratio: float = 0.9
+    recall_dedup_similarity: float = 0.85
     recall_deadline_ms: int = 1500
     abstain_min_score: float = 0.35
     lexical_engine: str = "pg_fts"

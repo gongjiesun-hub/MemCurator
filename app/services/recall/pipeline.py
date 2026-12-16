@@ -4,14 +4,16 @@ import logging
 import time
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.timeutil import iso_utc
-from app.db.models import RecallLog
+from app.db.models import Evidence, RecallLog
 from app.schemas.search import SearchDataItem, SearchMeta, SearchRequest, SearchResponse
 from app.services.embedding.client import embedding
 from app.services.llm.client import llm
+from app.services.recall.cross_layer_dedup import dedup_candidates
 from app.services.recall.gap import plan_gap
 from app.services.recall.jev import jev
 from app.services.recall.query import approx_tokens, rrf_fuse
@@ -49,6 +51,34 @@ def _final_score(candidate: dict) -> float:
         + 0.05 * recency
         + (0.05 if candidate.get("trust") == "high" else 0.0)
     )
+
+
+async def _resolve_episode_sources(
+    session: AsyncSession, tenant_id: str, user_id: str, candidates: list[dict]
+) -> dict[str, set[str]]:
+    """Map candidate L3 episodes to their underlying L1 evidence ids."""
+    mapping: dict[str, set[str]] = {}
+    for candidate in candidates:
+        if candidate.get("kind") != "episode":
+            continue
+        session_id = candidate.get("session_id")
+        start_seq = candidate.get("start_seq")
+        end_seq = candidate.get("end_seq")
+        if not session_id or start_seq is None or end_seq is None:
+            continue
+        rows = (
+            await session.execute(
+                select(Evidence.id).where(
+                    Evidence.tenant_id == tenant_id,
+                    Evidence.user_id == user_id,
+                    Evidence.session_id == session_id,
+                    Evidence.seq >= start_seq,
+                    Evidence.seq <= end_seq,
+                )
+            )
+        ).scalars().all()
+        mapping[str(candidate.get("id"))] = {str(row) for row in rows}
+    return mapping
 
 
 def _rerank_candidates(candidates: list[dict]) -> list[dict]:
@@ -175,17 +205,18 @@ async def run_search(
                     hops = 2
                     merged = rrf_fuse({"stage1": stage1_candidates, "hop2": h2})
 
-    # Deduplicate by normalized content; keep the highest-scoring representation.
-    by_content: dict[str, dict] = {}
+    # Cross-layer dedup: same-fact L2/L3 records pointing to the same L1 source
+    # are collapsed into the L1 evidence; unrelated facts sharing a source stay.
+    candidate_pool_count = len(merged)
     for candidate in merged:
-        content = _normalize_text(candidate.get("content", ""))
-        if not content:
-            continue
         candidate["final_score"] = _final_score(candidate)
-        key = content.lower()
-        if key not in by_content or candidate["final_score"] > by_content[key]["final_score"]:
-            by_content[key] = candidate
-    ranked = sorted(by_content.values(), key=lambda x: x["final_score"], reverse=True)
+    episode_sources = await _resolve_episode_sources(session, tenant_id, req.user_id, merged)
+    merged = dedup_candidates(
+        merged,
+        episode_sources=episode_sources,
+        similarity=settings.recall_dedup_similarity,
+    )
+    ranked = sorted(merged, key=lambda x: x["final_score"], reverse=True)
 
     getattr(req.filters, "levels", None)
     if req.filters.levels:
@@ -268,7 +299,8 @@ async def run_search(
         },
         trace={
             "channels": {k: len(v) for k, v in channels.items()},
-            "candidates": len(merged),
+            "candidates": candidate_pool_count,
+            "deduped": len(merged),
             "returned": len(data),
             "hops": hops,
             "multi_hop": hops > 1,

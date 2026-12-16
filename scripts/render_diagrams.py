@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Render MemCurator architecture and flow diagrams to PNG with Pillow."""
+"""Render formal MemCurator architecture and flow diagrams to PNG with Pillow.
+
+The drawings are composed in logical pixels and rendered at 2x, then downsampled
+for clean edges. Each diagram is intentionally high-level and suitable for an
+external README.
+"""
 from __future__ import annotations
 
 import math
@@ -12,370 +17,707 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "images"
 OUT.mkdir(parents=True, exist_ok=True)
 
-FONT_CANDIDATES = [
-    "/System/Library/Fonts/STHeiti Medium.ttc",
-    "/System/Library/Fonts/STHeiti Light.ttc",
-    "/System/Library/Fonts/Supplemental/Songti.ttc",
+SCALE = 2
+
+FONT_CANDIDATES_BOLD = [
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
+    ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+]
+FONT_CANDIDATES_REG = [
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+    ("/System/Library/Fonts/STHeiti Light.ttc", 0),
 ]
 
-BG = "#F8FAFC"
+WHITE = "#FFFFFF"
 INK = "#0F172A"
-MUTED = "#475569"
+MUTED = "#526074"
 ARROW = "#64748B"
 BORDER = "#CBD5E1"
+SUBTLE_BORDER = "#DCE3EC"
 
-BLUE = "#2563EB"
-BLUE_BG = "#EFF6FF"
-GREEN = "#059669"
-GREEN_BG = "#ECFDF5"
-ORANGE = "#EA580C"
-ORANGE_BG = "#FFF7ED"
-PURPLE = "#7C3AED"
-PURPLE_BG = "#F5F3FF"
-GRAY = "#64748B"
-GRAY_BG = "#F1F5F9"
+BLUE = "#1D4ED8"
+BLUE_T = "#F4F7FF"
+BLUE_BORDER = "#C7D5F2"
+TEAL = "#0F766E"
+TEAL_T = "#F1FAF8"
+TEAL_BORDER = "#B9DDD7"
+VIOLET = "#5B21B6"
+VIOLET_T = "#F7F4FF"
+VIOLET_BORDER = "#D6C8F2"
+AMBER = "#B45309"
+AMBER_T = "#FFF9F0"
+AMBER_BORDER = "#F0D6AF"
+SLATE = "#334155"
+SLATE_T = "#F7F9FC"
+SLATE_BORDER = "#D3DCE8"
+
+_FONT_CACHE: dict[tuple[int, bool], ImageFont.FreeTypeFont] = {}
 
 
-def load_font(size: int) -> ImageFont.FreeTypeFont:
-    for path in FONT_CANDIDATES:
+def load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    key = (size, bold)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    candidates = FONT_CANDIDATES_BOLD if bold else FONT_CANDIDATES_REG
+    for path, index in candidates:
         if os.path.exists(path):
             try:
-                return ImageFont.truetype(path, size, index=0)
+                font = ImageFont.truetype(path, size * SCALE, index=index)
+                _FONT_CACHE[key] = font
+                return font
             except Exception:
                 continue
-    return ImageFont.load_default()
+    font = ImageFont.load_default()
+    _FONT_CACHE[key] = font
+    return font
 
 
-def text_size(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont):
-    box = draw.multiline_textbbox((0, 0), text, font=font, spacing=6)
-    return box[2] - box[0], box[3] - box[1]
+class Diagram:
+    def __init__(self, width: int, height: int, bg: str = WHITE):
+        self.w = width
+        self.h = height
+        self.img = Image.new("RGB", (width * SCALE, height * SCALE), bg)
+        self.d = ImageDraw.Draw(self.img)
 
+    def _p(self, x: float, y: float) -> tuple[float, float]:
+        return x * SCALE, y * SCALE
 
-def wrap_text(draw, text: str, font, max_width: int):
-    lines = []
-    for raw in text.split("\n"):
-        if not raw:
-            lines.append("")
-            continue
-        cur = ""
-        for ch in raw:
-            trial = cur + ch
-            w, _ = text_size(draw, trial, font)
-            if w <= max_width or not cur:
-                cur = trial
-            else:
+    def _box(self, x: float, y: float, w: float, h: float):
+        return [x * SCALE, y * SCALE, (x + w) * SCALE, (y + h) * SCALE]
+
+    def text(self, x, y, text, size=14, bold=False, color=INK, anchor="lm"):
+        font = load_font(size, bold)
+        px, py = self._p(x, y)
+        self.d.text((px, py), text, font=font, fill=color, anchor=anchor)
+
+    def text_width(self, text: str, size: int, bold: bool = False) -> float:
+        font = load_font(size, bold)
+        return self.d.textlength(text, font=font) / SCALE
+
+    def wrap(self, text: str, max_width: float, size: int, bold: bool = False) -> list[str]:
+        lines: list[str] = []
+        for raw in str(text).split("\n"):
+            if not raw:
+                lines.append("")
+                continue
+            cur = ""
+            for ch in raw:
+                trial = cur + ch
+                if self.text_width(trial, size, bold) <= max_width or not cur:
+                    cur = trial
+                else:
+                    lines.append(cur)
+                    cur = ch
+            if cur:
                 lines.append(cur)
-                cur = ch
-        if cur:
-            lines.append(cur)
-    return lines
+        return lines
 
+    def rrect(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        radius: float = 14,
+        fill: str = WHITE,
+        outline: str | None = None,
+        width: float = 1.4,
+        shadow: bool = False,
+    ):
+        if shadow:
+            self.d.rounded_rectangle(
+                self._box(x, y + 3, w, h),
+                radius=radius * SCALE,
+                fill="#EDF1F6",
+            )
+        self.d.rounded_rectangle(
+            self._box(x, y, w, h),
+            radius=radius * SCALE,
+            fill=fill,
+            outline=outline,
+            width=max(1, round(width * SCALE)) if outline else 0,
+        )
 
-def draw_box(
-    draw,
-    x,
-    y,
-    w,
-    h,
-    title,
-    body="",
-    color=BLUE,
-    bg=BLUE_BG,
-    title_size=31,
-    body_size=23,
-    align="center",
-):
-    # soft shadow
-    draw.rounded_rectangle([x + 4, y + 6, x + w + 4, y + h + 6], radius=18, fill="#E2E8F0")
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=18, fill=bg, outline=color, width=3)
+    def title_block(self, title: str, subtitle: str):
+        self.text(self.w / 2, 46, title, size=34, bold=True, color=INK, anchor="mm")
+        self.text(self.w / 2, 88, subtitle, size=16, color=MUTED, anchor="mm")
 
-    tf = load_font(title_size)
-    bf = load_font(body_size)
-    tw, th = text_size(draw, title, tf)
-    title_y = y + (h - th) / 2 if not body else y + 14
-    draw.text((x + w / 2, title_y), title, font=tf, fill=INK, anchor="ma")
+    def _arrowhead(self, p1, p2, color: str, size: float = 10):
+        angle = math.atan2(p2[1] - p1[1], p2[0] - p1[0])
+        left = (
+            p2[0] - size * math.cos(angle - 0.42),
+            p2[1] - size * math.sin(angle - 0.42),
+        )
+        right = (
+            p2[0] - size * math.cos(angle + 0.42),
+            p2[1] - size * math.sin(angle + 0.42),
+        )
+        self.d.polygon([self._p(*p2), self._p(*left), self._p(*right)], fill=color)
 
-    if body:
-        body_top = y + 14 + th + 8
-        lines = wrap_text(draw, body, bf, w - 36)
-        line_h = text_size(draw, "国", bf)[1] + 6
-        if align == "left":
-            cx = x + 22
-            anchor = "la"
+    def _dashed(self, p1, p2, color: str, width: float, dash: float = 7, gap: float = 5):
+        dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+        dist = math.hypot(dx, dy)
+        if dist == 0:
+            return
+        ux, uy = dx / dist, dy / dist
+        pos = 0.0
+        while pos < dist:
+            end = min(pos + dash, dist)
+            self.d.line(
+                [
+                    self._p(p1[0] + ux * pos, p1[1] + uy * pos),
+                    self._p(p1[0] + ux * end, p1[1] + uy * end),
+                ],
+                fill=color,
+                width=max(1, round(width * SCALE)),
+            )
+            pos += dash + gap
+
+    def arrow(self, points, color: str = ARROW, width: float = 2.0, dashed: bool = False, head: bool = True):
+        if len(points) < 2:
+            return
+        # shorten the final segment slightly so the line does not poke through the head
+        pts = list(points)
+        if head:
+            x1, y1 = pts[-2]
+            x2, y2 = pts[-1]
+            dx, dy = x2 - x1, y2 - y1
+            dist = math.hypot(dx, dy)
+            if dist > 8:
+                pts[-1] = (x2 - dx / dist * 6, y2 - dy / dist * 6)
+        for a, b in zip(pts, pts[1:]):
+            if dashed:
+                self._dashed(a, b, color, width)
+            else:
+                self.d.line(
+                    [self._p(*a), self._p(*b)],
+                    fill=color,
+                    width=max(1, round(width * SCALE)),
+                )
+        if head:
+            self._arrowhead(points[-2], points[-1], color)
+
+    def label(
+        self,
+        cx: float,
+        cy: float,
+        text: str,
+        size: int = 13,
+        color: str = MUTED,
+        bg: str = WHITE,
+        bold: bool = False,
+        pad_x: float = 7,
+        pad_y: float = 4,
+    ):
+        tw = self.text_width(text, size, bold)
+        w = tw + pad_x * 2
+        h = size + pad_y * 2
+        self.d.rounded_rectangle(
+            self._box(cx - w / 2, cy - h / 2, w, h),
+            radius=h / 2 * SCALE,
+            fill=bg,
+        )
+        self.text(cx, cy - 0.5, text, size=size, bold=bold, color=color, anchor="mm")
+
+    def card(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        title: str,
+        bodies: str | list[str] | None = None,
+        accent: str = BLUE,
+        fill: str = WHITE,
+        border: str = SUBTLE_BORDER,
+        title_size: int = 20,
+        body_size: int = 14,
+        shadow: bool = True,
+        radius: float = 14,
+    ):
+        """Centered card with bold title and optional body line(s)."""
+        self.rrect(x, y, w, h, radius=radius, fill=fill, outline=border, width=1.4, shadow=shadow)
+        # thin accent rule on top-left inside the card for a formal visual cue
+        if bodies is None:
+            body_lines: list[str] = []
+        elif isinstance(bodies, str):
+            body_lines = self.wrap(bodies, w - 40, body_size)
         else:
-            cx = x + w / 2
-            anchor = "ma"
+            body_lines = []
+            for b in bodies:
+                body_lines.extend(self.wrap(b, w - 40, body_size))
+        title_h = title_size + 6
+        body_h = body_size + 8
+        total = title_h + (6 + len(body_lines) * body_h if body_lines else 0)
+        top = y + (h - total) / 2
+        self.text(x + w / 2, top + title_h / 2, title, size=title_size, bold=True, color=accent, anchor="mm")
+        for i, line in enumerate(body_lines):
+            self.text(
+                x + w / 2,
+                top + title_h + 6 + i * body_h + body_h / 2,
+                line,
+                size=body_size,
+                color=MUTED,
+                anchor="mm",
+            )
+
+    def numbered_card(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        num: int | str,
+        title: str,
+        bodies: str | list[str] | None = None,
+        accent: str = BLUE,
+        fill: str = WHITE,
+        border: str = SUBTLE_BORDER,
+        title_size: int = 19,
+        body_size: int = 14,
+        radius: float = 14,
+        shadow: bool = True,
+    ):
+        """Left-aligned step card with a numbered circle."""
+        self.rrect(x, y, w, h, radius=radius, fill=fill, outline=border, width=1.4, shadow=shadow)
+        cx, cy = x + 34, y + h / 2
+        self.d.ellipse(self._box(cx - 15, cy - 15, 30, 30), fill=accent)
+        self.text(cx, cy - 0.5, str(num), size=14, bold=True, color=WHITE, anchor="mm")
+
+        if bodies is None:
+            raw_lines: list[str] = []
+        elif isinstance(bodies, str):
+            raw_lines = [bodies]
+        else:
+            raw_lines = list(bodies)
+        max_w = w - (68 + 18)
+        lines: list[str] = []
+        for raw in raw_lines:
+            lines.extend(self.wrap(raw, max_w, body_size))
+
+        title_lh = title_size + 7
+        body_lh = body_size + 7
+        total = title_lh + (5 + len(lines) * body_lh if lines else 0)
+        top = y + (h - total) / 2
+        self.text(x + 68, top + title_lh / 2, title, size=title_size, bold=True, color=INK, anchor="lm")
         for i, line in enumerate(lines):
-            draw.text((cx, body_top + i * line_h), line, font=bf, fill=MUTED, anchor=anchor)
+            self.text(
+                x + 68,
+                top + title_lh + 5 + i * body_lh + body_lh / 2,
+                line,
+                size=body_size,
+                color=MUTED,
+                anchor="lm",
+            )
 
+    def mini_card(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        title: str,
+        body: str,
+        accent: str = AMBER,
+        border: str = AMBER_BORDER,
+        title_size: int = 15,
+        body_size: int = 13,
+    ):
+        self.rrect(x, y, w, h, radius=11, fill=WHITE, outline=border, width=1.2)
+        self.text(x + 16, y + 18, title, size=title_size, bold=True, color=accent, anchor="lm")
+        lines = self.wrap(body, w - 32, body_size)
+        line_h = body_size + 6
+        top = y + 33
+        for i, line in enumerate(lines[:3]):
+            self.text(x + 16, top + i * line_h + line_h / 2, line, size=body_size, color=MUTED, anchor="lm")
 
-def arrowhead(draw, p1, p2, color=ARROW, size=13):
-    angle = math.atan2(p2[1] - p1[1], p2[0] - p1[0])
-    left = (p2[0] - size * math.cos(angle - 0.42), p2[1] - size * math.sin(angle - 0.42))
-    right = (p2[0] - size * math.cos(angle + 0.42), p2[1] - size * math.sin(angle + 0.42))
-    draw.polygon([p2, left, right], fill=color)
-
-
-def dashed_segment(draw, p1, p2, color=ARROW, width=3, dash=9, gap=6):
-    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
-    dist = math.hypot(dx, dy)
-    if dist == 0:
-        return
-    ux, uy = dx / dist, dy / dist
-    pos = 0.0
-    while pos < dist:
-        end = min(pos + dash, dist)
-        draw.line(
-            [(p1[0] + ux * pos, p1[1] + uy * pos), (p1[0] + ux * end, p1[1] + uy * end)],
-            fill=color,
-            width=width,
-        )
-        pos += dash + gap
-
-
-def polyline(draw, points, color=ARROW, width=3, dashed=False, label=None, label_pos=None):
-    for a, b in zip(points, points[1:]):
-        if dashed:
-            dashed_segment(draw, a, b, color, width)
-        else:
-            draw.line([a, b], fill=color, width=width)
-    if len(points) >= 2:
-        arrowhead(draw, points[-2], points[-1], color)
-    if label:
-        lx, ly = label_pos if label_pos else (
-            (points[0][0] + points[-1][0]) / 2,
-            (points[0][1] + points[-1][1]) / 2 - 14,
-        )
-        draw.text((lx, ly), label, font=load_font(20), fill=MUTED, anchor="mm")
-
-
-def title_block(draw, w, title, subtitle):
-    draw.text((w / 2, 46), title, font=load_font(50), fill=INK, anchor="ma")
-    draw.text((w / 2, 108), subtitle, font=load_font(25), fill=MUTED, anchor="ma")
+    def save(self, path: Path):
+        out = self.img.resize((self.w, self.h), Image.LANCZOS)
+        out.save(path, "PNG", optimize=True)
 
 
 def architecture():
-    W, H = 1800, 1450
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    title_block(d, W, "MemCurator 整体架构", "面向 AI Agent 的长期记忆服务")
+    d = Diagram(1600, 1060)
+    d.title_block("MemCurator 系统架构", "面向 AI Agent 的长期记忆服务")
 
-    # user
-    draw_box(d, 650, 170, 500, 88, "用户 / 智能体", color=BLUE, bg=BLUE_BG, title_size=34)
+    # Client
+    d.rrect(640, 132, 320, 54, radius=27, fill=BLUE_T, outline=BLUE_BORDER, width=1.5)
+    d.text(800, 159, "应用 / AI Agent", size=18, bold=True, color=INK, anchor="mm")
+    d.arrow([(800, 186), (800, 218)])
 
-    # interface
-    draw_box(
-        d, 300, 310, 1200, 120,
-        "接口层",
-        "身份校验 · 重复提交保护 · 清洗 · 限流 · 调用链",
-        color=GRAY, bg=GRAY_BG, title_size=32, body_size=24,
+    # Gateway
+    d.card(
+        320, 218, 960, 78,
+        "API 网关",
+        "统一入口 · 认证鉴权 · 幂等校验 · 限流与审计",
+        accent=SLATE, fill=SLATE_T, border=SLATE_BORDER, title_size=21, body_size=14,
     )
 
-    # services
-    draw_box(
-        d, 240, 500, 600, 230,
+    # Services
+    d.arrow([(460, 296), (460, 346)])
+    d.label(516, 320, "POST /v1/add", size=12, color=MUTED)
+    d.arrow([(1140, 296), (1140, 346)])
+    d.label(1064, 320, "POST /v1/search", size=12, color=MUTED)
+
+    d.card(
+        200, 346, 520, 158,
         "写入服务",
-        "清洗 → 证据层\n同步索引（立即可搜）\n抽取批次 + 异步任务",
-        color=BLUE, bg=BLUE_BG,
+        ["内容清洗 · 证据落库", "同步索引 · 立即可检索", "异步抽取任务调度"],
+        accent=BLUE, fill=BLUE_T, border=BLUE_BORDER, title_size=22, body_size=15,
     )
-    draw_box(
-        d, 960, 500, 600, 230,
+    d.card(
+        880, 346, 520, 158,
         "召回服务",
-        "改写 → 第一轮多路\n可选多跳（证据判定）\n融合 / 过滤 / 重排 / 弃答",
-        color=GREEN, bg=GREEN_BG,
+        ["查询理解 · 多路召回", "证据判定 · 定向补查", "排序融合 · 预算控制"],
+        accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=22, body_size=15,
     )
 
-    # memory store
-    draw_box(
-        d, 240, 800, 1320, 210,
-        "记忆库（关系数据库 + 向量索引）",
-        "证据层 · 记忆层（含画像） · 片段摘要层 · 主题状态层\n技能与经验层 · 关系边 · 反馈 · 审计",
-        color=PURPLE, bg=PURPLE_BG, title_size=33, body_size=25,
+    # Storage
+    d.arrow([(460, 504), (460, 560)])
+    d.label(546, 532, "写入证据与索引", size=12)
+    d.arrow([(1140, 560), (1140, 504)])
+    d.label(1064, 532, "检索记忆", size=12)
+
+    sx, sy, sw, sh = 180, 560, 1240, 176
+    d.rrect(sx, sy, sw, sh, radius=16, fill=VIOLET_T, outline=VIOLET_BORDER, width=1.5, shadow=True)
+    d.text(800, sy + 30, "记忆库", size=23, bold=True, color=VIOLET, anchor="mm")
+    # storage tag
+    tag_w, tag_h = 186, 28
+    tx, ty = sx + sw - tag_w - 24, sy + 17
+    d.rrect(tx, ty, tag_w, tag_h, radius=14, fill=WHITE, outline=VIOLET_BORDER, width=1.1)
+    d.text(tx + tag_w / 2, ty + tag_h / 2 - 0.5, "PostgreSQL + pgvector", size=12, bold=True, color=VIOLET, anchor="mm")
+
+    chips = ["L1 证据", "L2 记忆与画像", "L3 片段摘要", "L4 主题状态", "L5 技能与经验"]
+    start_x = sx + 40
+    total_w = sw - 80
+    gap = 14
+    chip_w = (total_w - gap * (len(chips) - 1)) / len(chips)
+    for i, label in enumerate(chips):
+        cx = start_x + i * (chip_w + gap)
+        d.rrect(cx, sy + 58, chip_w, 44, radius=10, fill=WHITE, outline=VIOLET_BORDER, width=1.1)
+        d.text(cx + chip_w / 2, sy + 80, label, size=15, bold=True, color=INK, anchor="mm")
+    d.text(800, sy + 132, "双时态 · 租户隔离 · 来源可信分级 · 反馈与审计", size=13, color=MUTED, anchor="mm")
+
+    # Async layer
+    d.card(
+        180, 796, 580, 128,
+        "异步处理（Worker）",
+        ["L2 记忆抽取 · L3 片段摘要", "去重合并 · 冲突消解 · 衰减归档"],
+        accent=BLUE, fill=WHITE, border=BLUE_BORDER, title_size=21, body_size=14,
+    )
+    d.card(
+        840, 796, 580, 128,
+        "夜间巩固（Dreaming）",
+        ["跨会话归纳：L4 主题与状态", "L5 技能与经验（仅 work / coding）"],
+        accent=VIOLET, fill=WHITE, border=VIOLET_BORDER, title_size=21, body_size=14,
     )
 
-    # bottom row
-    draw_box(
-        d, 240, 1120, 400, 140,
-        "任务队列",
-        "触发 / 缓存",
-        color=ORANGE, bg=ORANGE_BG, title_size=31, body_size=23,
-    )
-    draw_box(
-        d, 720, 1120, 440, 150,
-        "后台处理",
-        "异步：抽取 / 画像 / 摘要 / 去重 / 归档\nDreaming：读 L2-L3 → 产出 L4/L5",
-        color=ORANGE, bg=ORANGE_BG, title_size=31, body_size=19,
-    )
-    draw_box(
-        d, 1240, 1120, 360, 140,
-        "大模型 / 向量模型",
-        "配置在 .env 文件",
-        color=GRAY, bg=GRAY_BG, title_size=29, body_size=22,
+    # async dashed path from ingest to worker
+    d.arrow([(200, 428), (128, 428), (128, 860), (180, 860)], dashed=True)
+    d.label(128, 642, "异步任务", size=12, color=MUTED)
+
+    # worker / dreaming to storage
+    d.arrow([(370, 796), (370, 736)])
+    d.label(468, 766, "写回 L2 / L3", size=12)
+    d.arrow([(1130, 796), (1130, 736)])
+    d.label(1258, 766, "读 L2 / L3 · 写 L4 / L5", size=12)
+
+    # Infrastructure strip
+    d.rrect(180, 968, 1240, 58, radius=12, fill=SLATE_T, outline=SUBTLE_BORDER, width=1.2)
+    d.text(
+        800, 997,
+        "基础设施    Redis 任务队列  ·  LLM / Embedding 模型服务（OpenAI 兼容）  ·  审计与监控",
+        size=14, color=MUTED, anchor="mm",
     )
 
-    # arrows
-    polyline(d, [(900, 258), (900, 310)], label="写入 / 召回")
-    polyline(d, [(600, 430), (600, 465), (540, 465), (540, 500)], label="写入")
-    polyline(d, [(1200, 430), (1200, 465), (1260, 465), (1260, 500)], label="召回")
-    polyline(d, [(540, 730), (540, 800)], label="写证据 / 索引")
-    polyline(d, [(1260, 730), (1260, 800)], label="读记忆")
-
-    # async route around the left side of DB
-    polyline(
-        d,
-        [(240, 610), (180, 610), (180, 1190), (240, 1190)],
-        label="异步任务",
-        label_pos=(185, 900),
-        dashed=True,
-    )
-    polyline(d, [(640, 1190), (720, 1190)], label="取任务")
-    polyline(d, [(1160, 1190), (1240, 1190)], label="调用")
-    polyline(d, [(940, 1120), (940, 1010)], label="写回", dashed=True)
-
-    # legend
-    d.text((90, 1340), "同步：写入后可立即检索    异步：抽取、去重、归档", font=load_font(21), fill=MUTED)
-    img.save(OUT / "architecture.png", "PNG")
+    d.save(OUT / "architecture.png")
 
 
 def write_flow():
-    W, H = 1500, 1430
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    title_block(d, W, "写入流程（Add）", "只保留有效对话，治理放到后台")
+    d = Diagram(1600, 900)
+    d.title_block("写入流程", "原始证据同步写入并可立即检索；记忆抽取与治理在后台异步完成")
 
-    cx, bw = 750, 600
-    x = cx - bw / 2
+    left_x, panel_w, panel_y, panel_h = 90, 590, 140, 670
+    right_x = 920
+    header_h = 54
+    card_x_off = 30
+    card_w = panel_w - card_x_off * 2
+    card_h = 84
+    card_gap = 30
+    first_y = 216
 
-    draw_box(d, x, 150, bw, 80, "1. 身份校验 + 重复提交保护", color=GRAY, bg=GRAY_BG)
-    draw_box(d, x, 280, bw, 80, "2. 清洗：只留用户发言 + 助手最终回复", color=BLUE, bg=BLUE_BG)
-    draw_box(d, x, 410, bw, 90, "3. 写证据层（原文 / 时间 / 来源 / 顺序号）", color=BLUE, bg=BLUE_BG)
+    # Panels
+    for px, accent, border, tint, header in [
+        (left_x, BLUE, BLUE_BORDER, BLUE_T, "同步阶段 · 请求内完成"),
+        (right_x, TEAL, TEAL_BORDER, TEAL_T, "异步阶段 · 后台处理"),
+    ]:
+        d.rrect(px, panel_y, panel_w, panel_h, radius=18, fill=tint, outline=border, width=1.4)
+        d.text(px + 28, panel_y + header_h / 2, header, size=18, bold=True, color=accent, anchor="lm")
+        d.d.line(
+            [d._p(px + 1, panel_y + header_h), d._p(px + panel_w - 1, panel_y + header_h)],
+            fill=border, width=max(1, round(1.2 * SCALE)),
+        )
 
-    # branch
-    draw_box(d, 220, 555, 420, 100, "4a 同步索引", "关键词 + 语义", color=GREEN, bg=GREEN_BG)
-    draw_box(d, 860, 555, 420, 100, "4b 创建抽取批次", "+ 异步任务", color=ORANGE, bg=ORANGE_BG)
-    draw_box(d, 220, 715, 200, 70, "立即可搜", color=GREEN, bg=GREEN_BG, title_size=24)
+    left_cards = [
+        ("接收请求", "认证鉴权 · 幂等校验 · 参数检查"),
+        ("内容清洗", "保留用户发言与助手最终回复，过滤无关内容"),
+        ("写入 L1 证据", "原文、时间、来源与顺序号落库"),
+        ("建立检索索引", "全文索引 + 向量索引"),
+        ("返回响应", "写入完成即可被检索"),
+    ]
+    right_cards = [
+        ("窗口聚合", "按会话与批次组织待处理对话"),
+        ("L2 记忆抽取", "抽取事实、偏好、事件、计划与画像条目"),
+        ("L3 片段摘要", "生成话题与任务摘要，补充上下文"),
+        ("记忆治理", "去重合并 · 冲突消解 · 覆盖失效"),
+        ("写入记忆库", "更新 L2 / L3 与用户画像视图"),
+    ]
 
-    draw_box(d, x, 715, bw, 90, "5. 原子记忆抽取（L2，证据校验）", color=PURPLE, bg=PURPLE_BG, title_size=28)
-    draw_box(d, x, 855, bw, 80, "6. 画像条目追加（L2）", color=PURPLE, bg=PURPLE_BG)
-    draw_box(d, x, 985, bw, 80, "7. 片段摘要生成（L3）", color=PURPLE, bg=PURPLE_BG)
-    draw_box(d, x, 1115, bw, 80, "8. 去重 / 冲突 / 覆盖失效", color=ORANGE, bg=ORANGE_BG)
-    draw_box(d, x, 1245, bw, 80, "9. 写记忆库", color=BLUE, bg=BLUE_BG)
+    for i, (title, body) in enumerate(left_cards):
+        y = first_y + i * (card_h + card_gap)
+        d.numbered_card(
+            left_x + card_x_off, y, card_w, card_h, i + 1, title, body,
+            accent=BLUE, fill=WHITE, border=SUBTLE_BORDER, title_size=18, body_size=13,
+        )
+        if i < len(left_cards) - 1:
+            d.arrow([(left_x + panel_w / 2, y + card_h), (left_x + panel_w / 2, y + card_h + card_gap)], color="#7C8BA1")
 
-    polyline(d, [(750, 230), (750, 280)])
-    polyline(d, [(750, 360), (750, 410)])
-    polyline(d, [(750, 500), (430, 500), (430, 555)], label="同步")
-    polyline(d, [(750, 500), (1070, 500), (1070, 555)], label="异步")
-    polyline(d, [(430, 655), (320, 715)])
-    polyline(d, [(1070, 655), (1070, 680), (750, 680), (750, 715)])
-    polyline(d, [(750, 805), (750, 855)])
-    polyline(d, [(750, 935), (750, 985)])
-    polyline(d, [(750, 1065), (750, 1115)])
-    polyline(d, [(750, 1195), (750, 1245)])
+    for i, (title, body) in enumerate(right_cards):
+        y = first_y + i * (card_h + card_gap)
+        d.numbered_card(
+            right_x + card_x_off, y, card_w, card_h, i + 6, title, body,
+            accent=TEAL, fill=WHITE, border=SUBTLE_BORDER, title_size=18, body_size=13,
+        )
+        if i < len(right_cards) - 1:
+            d.arrow([(right_x + panel_w / 2, y + card_h), (right_x + panel_w / 2, y + card_h + card_gap)], color="#7C8BA1")
 
-    d.text((90, 1360), "同步保证写入后可立即检索；异步负责抽取、去重与归档。", font=load_font(22), fill=MUTED)
-    img.save(OUT / "write-flow.png", "PNG")
+    # Async connector: after writing L1 evidence -> task queue -> background step 6
+    card3_cy = first_y + 2 * (card_h + card_gap) + card_h / 2
+    qx, qw, qh = 720, 140, 60
+    qy = card3_cy - qh / 2
+    d.arrow([(left_x + panel_w, card3_cy), (qx, card3_cy)], dashed=True)
+    d.rrect(qx, qy, qw, qh, radius=12, fill=SLATE_T, outline=SLATE_BORDER, width=1.3)
+    d.text(qx + qw / 2, qy + 21, "任务队列", size=15, bold=True, color=SLATE, anchor="mm")
+    d.text(qx + qw / 2, qy + 41, "触发抽取窗口", size=12, color=MUTED, anchor="mm")
+
+    first_right_cy = first_y + card_h / 2
+    mid_x = 895
+    d.arrow(
+        [(qx + qw, card3_cy), (mid_x, card3_cy), (mid_x, first_right_cy), (right_x + card_x_off, first_right_cy)],
+        dashed=True,
+    )
+
+    d.text(800, 860, "写入与检索解耦：同步路径保证可用性，异步路径提升记忆质量", size=13, color=MUTED, anchor="mm")
+    d.save(OUT / "write-flow.png")
 
 
 def recall_flow():
-    W, H = 1800, 1850
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    title_block(d, W, "召回流程（Search）", "先广撒网，再顺藤摸瓜，最后只给前 K 条")
+    d = Diagram(1600, 1000)
+    d.title_block("召回流程", "两阶段检索：多路召回与证据判定，必要时定向补查后统一返回")
 
-    cx, bw = 760, 620
-    x = cx - bw / 2
+    mx, mw = 250, 720
+    cx = mx + mw / 2
+    card_h = 78
 
-    draw_box(d, x, 150, bw, 80, "1. 改写：指代消解 / 时间归一化 / 关键词", color=BLUE, bg=BLUE_BG)
-    draw_box(
-        d, x, 280, bw, 300,
-        "2. 第一轮：七路并行",
-        "① 原文片段（关键词 + 语义）\n② 精确事实查询\n③ 画像（L2）\n④ 记忆 / 片段 / 主题 / 技能与经验\n⑤ 标签与实体\n⑥ 关系一跳\n⑦ 最近会话",
-        color=BLUE, bg=BLUE_BG, align="left", title_size=29, body_size=21,
+    d.numbered_card(mx, 148, mw, card_h, 1, "查询理解", "指代消解 · 时间归一化 · 查询扩展", accent=BLUE, title_size=19, body_size=14)
+    d.arrow([(cx, 226), (cx, 260)])
+
+    d.numbered_card(
+        mx, 260, mw, 126, 2, "第一轮 · 多路召回",
+        ["关键词检索 · 向量检索 · 画像 · 片段摘要 · 主题与关系", "多路并行检索，汇总为候选记忆"],
+        accent=BLUE, title_size=19, body_size=14,
     )
-    draw_box(d, x, 630, bw, 70, "3. 候选池一", color=BLUE, bg=BLUE_BG, title_size=28)
-    draw_box(d, x, 750, bw, 90, "证据够吗？", color=ORANGE, bg=ORANGE_BG, title_size=30)
+    d.arrow([(cx, 386), (cx, 420)])
 
-    # optional side panel
-    px, pw = 1280, 430
-    d.rounded_rectangle([px, 740, px + pw, 1260], radius=20, fill="#FFFBF5", outline=ORANGE, width=3)
-    d.text((px + pw / 2, 770), "可选：缺什么补什么", font=load_font(27), fill=ORANGE, anchor="ma")
-    draw_box(d, px + 20, 820, pw - 40, 78, "决策：缺什么 / 下一跳", color=ORANGE, bg=ORANGE_BG, title_size=22)
-    draw_box(d, px + 20, 930, pw - 40, 78, "构造缺失 B 的查询", color=ORANGE, bg=ORANGE_BG, title_size=24)
-    draw_box(d, px + 20, 1040, pw - 40, 78, "定向搜 B → 候选池二", color=ORANGE, bg=ORANGE_BG, title_size=24)
-    draw_box(d, px + 20, 1150, pw - 40, 78, "关联校验 + 合并", color=ORANGE, bg=ORANGE_BG, title_size=24)
+    d.numbered_card(mx, 420, mw, card_h, 3, "候选融合", "RRF 排名融合，生成统一候选集", accent=BLUE, title_size=19, body_size=14)
+    d.arrow([(cx, 498), (cx, 532)])
 
-    draw_box(d, x, 1140, bw, 80, "5. 排名融合 → 去重 → 时间/冲突/信任过滤", color=GREEN, bg=GREEN_BG, title_size=27)
-    draw_box(d, x, 1270, bw, 80, "6. 重排 → 多样性 → 预算/截断", color=GREEN, bg=GREEN_BG, title_size=27)
-    draw_box(d, x, 1400, bw, 80, "7. 证据够？", color=GREEN, bg=GREEN_BG, title_size=28)
-    draw_box(d, 1280, 1400, 400, 80, "弃答：没有相关记忆", color=GRAY, bg=GRAY_BG, title_size=25)
-    draw_box(d, x, 1540, bw, 90, "8. 前 K 条：内容 + 证据 + 绝对时间", color=GREEN, bg=GREEN_BG, title_size=27)
+    d.numbered_card(
+        mx, 532, mw, 88, 4, "证据充分性判定",
+        "决策模型判断当前证据是否足以回答，并识别缺失项",
+        accent=AMBER, fill=AMBER_T, border=AMBER_BORDER, title_size=19, body_size=14,
+    )
 
-    polyline(d, [(760, 230), (760, 280)])
-    polyline(d, [(760, 580), (760, 630)])
-    polyline(d, [(760, 700), (760, 750)])
-    polyline(d, [(760, 840), (760, 1140)], label="够：直接融合", label_pos=(520, 990))
-    polyline(d, [(1060, 795), (1280, 860)], label="不够：补 B", label_pos=(1170, 810))
-    polyline(d, [(1495, 898), (1495, 930)])
-    polyline(d, [(1495, 1008), (1495, 1040)])
-    polyline(d, [(1495, 1118), (1495, 1150)])
-    polyline(d, [(1300, 1189), (1070, 1189)], label="合并", label_pos=(1185, 1165))
-    polyline(d, [(760, 1220), (760, 1270)])
-    polyline(d, [(760, 1350), (760, 1400)])
-    polyline(d, [(760, 1480), (760, 1540)], label="是")
-    polyline(d, [(1060, 1440), (1280, 1440)], label="否")
+    # Side panel: optional gap retrieval
+    px, py, pw, ph = 1040, 500, 460, 400
+    d.rrect(px, py, pw, ph, radius=18, fill=AMBER_T, outline=AMBER_BORDER, width=1.4)
+    d.text(px + 28, py + 32, "定向补查（可选）", size=18, bold=True, color=AMBER, anchor="lm")
+    d.text(px + 28, py + 58, "仅在证据不足时触发", size=13, color=MUTED, anchor="lm")
 
-    d.text((90, 1770), "第一轮七路同时找；第二轮只在需要时开；最后只给排序后的前 K 条。", font=load_font(22), fill=MUTED)
-    img.save(OUT / "recall-flow.png", "PNG")
+    side_cards = [
+        ("缺口识别", "确定缺失的实体、关系或时间，生成下一跳查询"),
+        ("定向检索", "围绕缺失内容补充召回相关证据"),
+        ("关联校验", "校验新证据与已有证据的关联后合并候选"),
+    ]
+    sx, sw, sh, sgap = px + 30, pw - 60, 86, 20
+    sy = py + 82
+    for i, (title, body) in enumerate(side_cards):
+        yy = sy + i * (sh + sgap)
+        d.mini_card(sx, yy, sw, sh, title, body, accent=AMBER, border=AMBER_BORDER)
+        if i < len(side_cards) - 1:
+            d.arrow([(sx + sw / 2, yy + sh), (sx + sw / 2, yy + sh + sgap)], color=AMBER, width=1.8)
+
+    # branch from decision to side panel
+    dec_cy = 532 + 44
+    first_side_cy = sy + sh / 2
+    path_x = 1005
+    d.arrow([(mx + mw, dec_cy), (path_x, dec_cy), (path_x, first_side_cy), (sx, first_side_cy)], color=AMBER, dashed=True)
+    d.label(1005, dec_cy - 22, "不足", size=13, color=AMBER, bold=True)
+
+    # main continue: sufficient
+    d.arrow([(cx, 620), (cx, 700)])
+    d.label(cx, 660, "充分", size=13, color=TEAL, bold=True)
+
+    # merge back from side panel to filtering step
+    last_side_cy = sy + 2 * (sh + sgap) + sh / 2
+    step5_cy = 700 + 46
+    merge_x = 1005
+    d.arrow(
+        [(sx, last_side_cy), (merge_x, last_side_cy), (merge_x, step5_cy), (mx + mw, step5_cy)],
+        color=AMBER, dashed=True, width=1.8,
+    )
+    d.label(merge_x, last_side_cy - 28, "合并", size=13, color=AMBER, bold=True)
+
+    d.numbered_card(
+        mx, 700, mw, 92, 5, "过滤与重排",
+        "统一指向去重 · 时效与冲突过滤 · 相关性重排",
+        accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=19, body_size=14,
+    )
+    d.arrow([(cx, 792), (cx, 826)])
+
+    d.numbered_card(
+        mx, 826, mw, 106, 6, "预算控制与结果输出",
+        ["按 Token 预算截断，返回排序后的 Top K 记忆", "附带证据与时间信息；证据不足时明确弃答"],
+        accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=19, body_size=14,
+    )
+
+    d.save(OUT / "recall-flow.png")
 
 
 def dreaming_flow():
-    W, H = 1500, 1450
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    title_block(d, W, "夜间巩固（Dreaming）", "不是日常抽取，是跨会话、跨时间的归纳")
+    d = Diagram(1600, 1060)
+    d.title_block("夜间巩固（Dreaming）", "周期性跨会话归纳：基于 L2 / L3 产出 L4 主题与 L5 技能与经验")
 
-    x, bw = 450, 640
-    draw_box(d, x, 150, bw, 80, "触发：定时（每周）/ 材料足够 / 手动（按用户分片）", color=GRAY, bg=GRAY_BG, title_size=20)
-    draw_box(
-        d, x, 270, bw, 80,
-        "输入（只读）：L2 记忆（含画像） + L3 片段摘要 + 已有 L4 主题",
-        color=BLUE, bg=BLUE_BG, title_size=20,
+    lx, lw = 200, 760
+    cx = lx + lw / 2
+
+    # Trigger
+    d.card(
+        lx, 146, lw, 76,
+        "触发条件",
+        "定时任务（默认每周） · 材料达到阈值 · 手动触发 · 按用户分片执行",
+        accent=SLATE, fill=SLATE_T, border=SLATE_BORDER, title_size=18, body_size=13,
+    )
+    d.arrow([(cx, 222), (cx, 250)])
+
+    # Input
+    iy, ih = 250, 126
+    d.rrect(lx, iy, lw, ih, radius=16, fill=BLUE_T, outline=BLUE_BORDER, width=1.5, shadow=True)
+    d.text(cx, iy + 28, "输入材料（只读）", size=17, bold=True, color=BLUE, anchor="mm")
+    inputs = ["L2 记忆与画像", "L3 片段摘要", "L4 已有主题"]
+    gap = 16
+    chip_w = (lw - 40 - gap * 2) / 3
+    chip_h = 46
+    cx0 = lx + 20
+    for i, label in enumerate(inputs):
+        x = cx0 + i * (chip_w + gap)
+        d.rrect(x, iy + 52, chip_w, chip_h, radius=10, fill=WHITE, outline=BLUE_BORDER, width=1.1)
+        d.text(x + chip_w / 2, iy + 52 + chip_h / 2, label, size=14, bold=True, color=INK, anchor="mm")
+    d.arrow([(cx, iy + ih), (cx, 410)])
+
+    # Processing steps
+    steps = [
+        ("跨会话聚合", "按主题、实体与时间线归并 L2 / L3 / 已有 L4 信息"),
+        ("主题归纳（L4）", "归纳跨会话主题、进行中状态与时间线"),
+        ("技能与经验归纳（L5）", "仅 work / coding 场景：提炼可复用做法、经验与适用条件"),
+        ("复核与校验", "校验证据充分性、置信度、适用条件与可发布状态"),
+        ("写回与审计", "更新 L4 / L5，保留来源引用与变更记录"),
+    ]
+    step_y0 = 410
+    step_h = 78
+    step_gap = 18
+    for i, (title, body) in enumerate(steps):
+        y = step_y0 + i * (step_h + step_gap)
+        d.numbered_card(
+            lx, y, lw, step_h, i + 1, title, body,
+            accent=VIOLET, fill=WHITE, border=VIOLET_BORDER, title_size=18, body_size=13,
+        )
+        if i < len(steps) - 1:
+            d.arrow([(cx, y + step_h), (cx, y + step_h + step_gap)], color="#7C8BA1")
+
+    last_step_bottom = step_y0 + len(steps) * step_h + (len(steps) - 1) * step_gap
+
+    # Output
+    oy = 918
+    d.arrow([(cx, last_step_bottom), (cx, oy)])
+    d.card(
+        200, oy, 1200, 76,
+        "输出",
+        "L4 主题与状态 · L5 技能与经验，写回记忆库并记录审计",
+        accent=TEAL, fill=TEAL_T, border=TEAL_BORDER, title_size=18, body_size=14,
     )
 
-    draw_box(d, x, 400, bw, 80, "1. 跨会话聚类", "读 L2 / L3，按主题、实体、时间聚合", color=PURPLE, bg=PURPLE_BG, title_size=27)
-    draw_box(d, x, 525, bw, 80, "2. 主题归纳 → L4", "跨会话主题 / 状态 / 时间线", color=GREEN, bg=GREEN_BG, title_size=27)
-    draw_box(d, x, 650, bw, 80, "3. 技能与经验归纳 → L5（work/coding）", "技能 / 经验 / 反模式 / 适用条件（证据 ≥2）", color=GREEN, bg=GREEN_BG, title_size=23, body_size=21)
-    draw_box(d, x, 775, bw, 80, "4. 信念演化", "跨时间覆盖链 / 冲突消解 / 旧值失效", color=PURPLE, bg=PURPLE_BG, title_size=27)
-    draw_box(d, x, 900, bw, 80, "5. 跨域关联", "主题 / 实体碰撞，建立跨主题链接", color=BLUE, bg=BLUE_BG, title_size=27)
-    draw_box(d, x, 1025, bw, 80, "6. 复核", "证据 / 适用条件 / 置信度 / 是否可发布", color=ORANGE, bg=ORANGE_BG, title_size=27)
-    draw_box(d, x, 1150, bw, 80, "7. 写回 L4 / L5 + 审计", color=ORANGE, bg=ORANGE_BG, title_size=27)
+    # Side panel: scope & constraints
+    px, py, pw, ph = 1020, 146, 380, last_step_bottom - 146
+    d.rrect(px, py, pw, ph, radius=18, fill=SLATE_T, outline=SLATE_BORDER, width=1.4)
+    d.text(px + 28, py + 34, "范围与约束", size=18, bold=True, color=INK, anchor="lm")
+    d.d.line(
+        [d._p(px + 24, py + 60), d._p(px + pw - 24, py + 60)],
+        fill=SUBTLE_BORDER, width=max(1, round(1.2 * SCALE)),
+    )
 
-    # side principles
-    d.rounded_rectangle([1140, 390, 1460, 1250], radius=18, fill="#F8FAFC", outline=BORDER, width=2)
-    d.text((1300, 420), "原则", font=load_font(24), fill=INK, anchor="ma")
-    principles = [
-        "不是日常抽取",
-        "L2/L3 只读，不重写",
-        "证据不足不产出",
-        "L5 技能与经验仅 work/coding，需 ≥2 片段",
-        "产出可复核、可回滚",
+    bullets = [
+        "只读 L2 / L3 / 已有 L4，不修改 L1 原始证据",
+        "不承担 L2 / L3 的日常抽取",
+        "L5 仅面向 work / coding 场景",
+        "技能与经验需至少 2 个独立片段作为证据",
+        "证据不足不产出；产出可复核、可追溯",
+        "按用户分片执行，不影响在线写入与召回",
     ]
-    py = 465
-    pf = load_font(21)
-    for item in principles:
-        lines = wrap_text(d, "· " + item, pf, 280)
-        for line in lines:
-            d.text((1160, py), line, font=pf, fill=MUTED, anchor="la")
-            py += 32
-        py += 22
+    by = py + 84
+    bullet_size = 14
+    bullet_lh = 22
+    for item in bullets:
+        # bullet dot
+        d.d.ellipse(d._box(px + 28, by + 7, 6, 6), fill=VIOLET)
+        lines = d.wrap(item, pw - 72, bullet_size)
+        for i, line in enumerate(lines):
+            d.text(px + 46, by + i * bullet_lh + 10, line, size=bullet_size, color=MUTED, anchor="lm")
+        by += len(lines) * bullet_lh + 20
 
-    polyline(d, [(770, 230), (770, 270)])
-    polyline(d, [(770, 350), (770, 400)])
-    for y1, y2 in [(480, 525), (605, 650), (730, 775), (855, 900), (980, 1025), (1105, 1150)]:
-        polyline(d, [(770, y1), (770, y2)])
+    # Output levels inside side panel
+    out_head_y = by + 22
+    d.d.line(
+        [d._p(px + 24, out_head_y - 8), d._p(px + pw - 24, out_head_y - 8)],
+        fill=SUBTLE_BORDER, width=max(1, round(1.2 * SCALE)),
+    )
+    d.text(px + 28, out_head_y + 14, "产出层级", size=18, bold=True, color=INK, anchor="lm")
+    oy1 = out_head_y + 40
+    out_cards = [
+        ("L4 主题与状态", "跨会话主题、进行中状态与时间线"),
+        ("L5 技能与经验", "可复用做法、适用条件与反模式"),
+    ]
+    card_h_side = 88
+    side_gap = 18
+    for i, (title, body) in enumerate(out_cards):
+        yy = oy1 + i * (card_h_side + side_gap)
+        d.mini_card(
+            px + 24, yy, pw - 48, card_h_side, title, body,
+            accent=VIOLET if i == 0 else TEAL,
+            border=VIOLET_BORDER if i == 0 else TEAL_BORDER,
+            title_size=15, body_size=13,
+        )
 
-    d.text((70, 1340), "L4 主题通用；L5 技能与经验仅 work/coding；均由定时任务按用户分片触发。L2/L3 抽取不属于 Dreaming。", font=load_font(19), fill=MUTED)
-    img.save(OUT / "dreaming-flow.png", "PNG")
+    # bottom note inside side panel, directly below the output cards
+    note_h = 82
+    note_y = oy1 + 2 * (card_h_side + side_gap) + 22
+    d.rrect(px + 24, note_y, pw - 48, note_h, radius=12, fill=AMBER_T, outline=AMBER_BORDER, width=1.2)
+    d.text(px + 44, note_y + 23, "执行原则", size=14, bold=True, color=AMBER, anchor="lm")
+    note_lines = d.wrap("先 L4 后 L5；跨会话归并，不重新发明时间", pw - 88, 13)
+    for i, line in enumerate(note_lines[:2]):
+        d.text(px + 44, note_y + 47 + i * 19, line, size=13, color=MUTED, anchor="lm")
+
+    d.save(OUT / "dreaming-flow.png")
 
 
 if __name__ == "__main__":

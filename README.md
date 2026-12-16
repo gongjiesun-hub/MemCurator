@@ -1,6 +1,6 @@
 # MemCurator
 
-> 为 AI Agent 提供长期、可治理、可检索的记忆能力。
+> 一个专注分层存储、双时态、可治理的 AI Agent 长期记忆组件。
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
@@ -12,7 +12,7 @@
 
 ## 简介
 
-MemCurator 是一个面向 AI Agent 的长期记忆服务。它把对话中的事实、偏好、事件与任务沉淀为分层记忆，支持按时间、关系与用户画像检索，并在后台完成去重、冲突消解、主题归纳、技能经验沉淀与遗忘归档。项目提供 Docker Compose 一键启动、可配置的模型接入和场景化扩展机制，适合长期协作型 Agent、私有化部署与二次开发。
+MemCurator 定位为企业级 AI Agent 长期记忆组件。它将对话中的事实、偏好、事件与任务沉淀为 L1–L5 分层记忆，结合双时态与用户画像进行混合检索；面向跨实体、属性与时间线的多跳关系任务，通过 JEV 前置判定与 LLM 定向补查完成两阶段召回。后台持续完成去重、冲突消解、主题归纳、技能经验沉淀与遗忘归档，并提供 Docker Compose 一键部署、可配置模型接入和场景化扩展机制，服务长期协作型 Agent、私有化部署与二次开发。
 
 ---
 

@@ -8,7 +8,6 @@ from app.services.ingest.pipeline import add_messages
 
 router = APIRouter()
 
-
 @router.post("/add", response_model=AddResponse)
 @router.post("/ingest", response_model=AddResponse, include_in_schema=False)
 async def add(

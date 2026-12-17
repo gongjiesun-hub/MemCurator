@@ -1,0 +1,6 @@
+# dsh-memcurator bundle patch: inserts the host-side plugin row into the profile roster.
+# Install example:
+#   dsh plugin --profile desktop add link:/path/to/MemCurator/adapters/dsh-memcurator
+- insert:
+    - id: dsh-memcurator
+      name: 'dsh-memcurator'

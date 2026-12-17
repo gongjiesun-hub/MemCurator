@@ -26,6 +26,7 @@ MemCurator 定位为企业级 AI Agent 长期记忆组件。它将对话中的�
 - [快速开始](#快速开始)
 - [配置](#配置)
 - [API](#api)
+- [集成](#集成)
 - [项目结构](#项目结构)
 - [开发与测试](#开发与测试)
 - [路线图](#路线图)
@@ -213,6 +214,18 @@ curl -X POST http://localhost:8000/v1/search \
 
 ---
 
+## 集成
+
+- **通用 Agent Skill**：[`skills/memcurator-memory/`](skills/memcurator-memory/SKILL.md)
+  - 面向任意支持 `SKILL.md` 的 Agent 运行时，提供召回/写入约定、curl 示例和无依赖 Python 辅助脚本。
+- **DSH 适配层**：[`adapters/dsh-memcurator/`](adapters/dsh-memcurator/README.md)
+  - DSH / DeepSeek Harness 宿主插件，提供 `memcurator_search`、`memcurator_add`、`memcurator_status` 三个工具。
+  - 安装：`dsh plugin --profile desktop add link:$(pwd)/adapters/dsh-memcurator`
+
+更多说明见 [`adapters/README.md`](adapters/README.md)。
+
+---
+
 ## 项目结构
 
 ```text
@@ -237,6 +250,8 @@ memcurator/
 ├── eval/                    # 评测脚本与样例
 ├── scripts/                 # 架构图生成脚本
 ├── docs/                    # 设计方案、API、架构图解
+├── skills/                  # 通用 Agent Skill（多运行时复用）
+├── adapters/                # 运行时适配层（DSH 等）
 ├── .github/workflows/       # CI
 ├── docker-compose.yml
 ├── Dockerfile

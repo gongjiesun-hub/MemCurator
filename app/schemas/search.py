@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 class Filters(BaseModel):
     tags: list[str] = Field(default_factory=list)
-    levels: list[int] = Field(default_factory=lambda: [1, 2, 3])
+    levels: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5])
     time_range: dict[str, str | None] = Field(default_factory=dict)
     entities: list[str] = Field(default_factory=list)
 

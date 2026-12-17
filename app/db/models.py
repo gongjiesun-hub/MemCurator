@@ -240,6 +240,7 @@ class Episode(Base):
     importance = Column(Float, nullable=False, default=0.5)
     confidence = Column(Float, nullable=False, default=0.7)
     embedding = Column(Vector(VECTOR_DIM))
+    embedding_model = Column(String)
     search_tsv = Column(TSVECTOR)
     started_at = Column(DateTime(timezone=True))
     ended_at = Column(DateTime(timezone=True))

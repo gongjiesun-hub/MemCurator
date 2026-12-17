@@ -67,6 +67,7 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
         ).scalar_one_or_none()
         scenario = session_row.scenario if session_row else "chat"
 
+        levels = set((job.payload or {}).get("extract_levels") or ["L2", "L3"])
         safe_evidence = [e for e in evidence if not getattr(e, "instructional", False)]
         atoms = (
             await extract_atoms(
@@ -76,7 +77,7 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
                 ],
                 scenario=scenario,
             )
-            if safe_evidence
+            if safe_evidence and "L2" in levels
             else []
         )
 
@@ -131,7 +132,7 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
             created += 1
 
         # L3 episode: summary is extractive by default; LLM can replace later.
-        if settings.feature_episode and safe_evidence:
+        if settings.feature_episode and safe_evidence and "L3" in levels:
             user_msgs = [e.content for e in safe_evidence if e.role == "user"]
             title = (user_msgs[0][:80] if user_msgs else "会话片段")
             summary = "\n".join(e.content for e in safe_evidence)[:2000]
@@ -165,6 +166,7 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
                     importance=0.5,
                     confidence=0.6,
                     embedding=vec,
+                    embedding_model=embedding.model_id if vec is not None else None,
                     started_at=safe_evidence[0].occurred_at or safe_evidence[0].created_at,
                     ended_at=safe_evidence[-1].occurred_at or safe_evidence[-1].created_at,
                     search_tsv=func.to_tsvector("simple", tokenize(summary)),

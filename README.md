@@ -66,7 +66,7 @@ MemCurator 的处理：
 - **分层组织**：L1 证据、L2 记忆（含用户画像）、L3 片段摘要、L4 主题状态、L5 技能与经验；
 - **证据约束**：记忆条目关联原文证据，降低模型凭空摘要与记忆漂移；
 - **跨层去重**：L2 / L3 通过 L1 来源引用与内容相似度识别同源重复，重复时优先保留 L1 原始证据，避免多层重复注入；
-- **生命周期治理**：去重合并、冲突消解、覆盖链、画像渲染、衰减与归档；
+- **生命周期治理**：去重合并、覆盖失效、画像渲染、反馈应用、衰减与归档；
 - **安全与隔离**：来源与信任分级、租户隔离、审计及删除级联。
 
 ---
@@ -75,11 +75,11 @@ MemCurator 的处理：
 
 - **分层记忆**：L1 证据、L2 记忆（含用户画像）、L3 片段摘要、L4 主题状态、L5 技能与经验。
 - **双时态**：事件时间、系统记录时间、有效区间分开；支持历史查询、覆盖失效与过期检查。
-- **治理闭环**：去重、合并、冲突消解、覆盖链、画像渲染、艾宾浩斯衰减与归档。
+- **治理闭环**：去重、覆盖失效、画像渲染、反馈应用、艾宾浩斯衰减/归档，以及按开关启用的 L4/L5 周期归纳。
 - **混合检索**：关键词（PostgreSQL FTS）+ 向量（pgvector）+ 画像 + 片段 + 关系图，排名融合后重排。
 - **两阶段召回**：第一阶段多路混合召回并重排；第二阶段先由 JEV 模型判定证据是否充分，不足时由 LLM 生成单条综合查询定向补查，控制补查规模、决策请求次数与延迟。
 - **本地优先**：`docker compose up -d` 一键起 API、worker、PostgreSQL、Redis；模型配置全部进 `.env`。
-- **安全可控**：来源/信任分级、指令性文本检测、租户隔离、审计、删除级联与配额控制。
+- **安全可控**：多租户 Key 映射、来源/信任分级、指令性文本隔离、审计日志、删除级联与日配额控制。
 
 ---
 
@@ -177,7 +177,8 @@ curl -X POST http://localhost:8000/v1/search \
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `MEMCURATOR_API_KEY` | `change_me` | 对外 API Key |
+| `MEMCURATOR_API_KEY` | `change_me` | 默认对外 API Key |
+| `MEMCURATOR_API_KEYS` | 空 | 多租户 Key 映射：`key1:tenant1,key2:tenant2` 或 JSON |
 | `DATABASE_URL` | `postgresql+asyncpg://...` | PostgreSQL + pgvector |
 | `REDIS_URL` | `redis://redis:6379/0` | 任务队列 |
 | `LLM_PROVIDER` | `disabled` | `disabled` / `openai_compatible` |
@@ -200,6 +201,9 @@ curl -X POST http://localhost:8000/v1/search \
 | `RECALL_DEFAULT_BUDGET` | `1200` | 单次返回 token 预算 |
 | `RECALL_DEDUP_SIMILARITY` | `0.85` | 跨层同源去重的内容相似度阈值 |
 | `QUOTA_USER_DAILY_TOKENS` | `50000` | 每用户日 token 配额 |
+| `QUOTA_TENANT_DAILY_TOKENS` | `500000` | 每租户日 token 配额 |
+| `QUEUE_MAX_DEPTH` | `1000` | 队列最大积压 |
+| `DECAY_ARCHIVE_MIN_DAYS` | `90` | 未使用记忆归档天数 |
 
 ---
 

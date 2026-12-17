@@ -16,3 +16,11 @@
 - 修复 RRF 同通道重复 id 重复计分、多跳提示词与 `next_query` 输出不一致、`after_plan` 遗留字段。
 - 修复 L2/L3 抽取未排除指令性文本、证据引用缺失时错误回退到首条 evidence、会话跨用户复用问题。
 - 增强 LLM JSON 解析、画像空快照清理与跨层去重在第一阶段的前置执行。
+
+### 生产化加固
+
+- Embedding 失败不再静默回退 hash 向量：远程异常显式失败，并记录/过滤 `embedding_model`，避免向量空间混用。
+- 支持多租户 API Key 映射、用户/租户日配额、队列上限、审计日志与反馈闭环（cited/helpful/wrong/outdated/ignored/correction）。
+- 召回支持 `valid_at` / `known_at` / `include_history` / `filters.time_range` / tags / entities，修复过期计划与历史状态过滤；`top_k` 最高 100 契约恢复。
+- 召回增加整体 deadline、JEV/LLM 超时预算、默认 token 预算与降级标记；补充 idle flush、衰减归档和 L4/L5 Dreaming 基线定时任务。
+- 修复 Add 幂等并发竞态（on-conflict + payload 冲突 409）、会话并发创建、指令性 L1 隔离与 ruff CI 问题。

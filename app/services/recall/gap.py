@@ -57,7 +57,12 @@ def build_evidence_digest(evidence: list[dict], limit: int | None = None) -> str
     return "\n".join(lines)
 
 
-async def plan_gap(query: str, evidence: list[dict], model: str | None = None) -> dict[str, Any] | None:
+async def plan_gap(
+    query: str,
+    evidence: list[dict],
+    model: str | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any] | None:
     if not llm.enabled or not evidence:
         return None
     prompt = (
@@ -69,7 +74,7 @@ async def plan_gap(query: str, evidence: list[dict], model: str | None = None) -
         PLANNER_SYSTEM,
         prompt,
         model=model or settings.jev_effective_model,
-        timeout=settings.llm_timeout_seconds,
+        timeout=timeout if timeout is not None else settings.llm_timeout_seconds,
     )
     if not isinstance(result, dict):
         return None

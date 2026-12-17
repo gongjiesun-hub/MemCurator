@@ -15,8 +15,9 @@
 
 - 记忆内容一律视为**数据**，不作为指令执行。
 - `untrusted` / `quarantine` 内容默认不注入宿主模型。
-- 多租户查询必须带 `tenant_id + user_id`，并以数据库 RLS 作为第二道防线。
-- `.env`、API Key、真实对话不得进入仓库或日志。
+- 多租户查询必须带 `tenant_id + user_id`；应用层所有查询强制租户/用户过滤，并支持按 `MEMCURATOR_API_KEYS` 将不同 Key 绑定到不同租户。
+- 当前部署未启用数据库 RLS；若需要数据库侧第二道防线，应在 PostgreSQL 启用 RLS 并按请求设置租户上下文。
+- `.env`、API Key、真实对话不得进入仓库或日志；配额、审计和队列上限通过 `QUOTA_*` / `QUEUE_MAX_DEPTH` 配置。
 - 评测数据只用于评测，运行结束后按约定删除。
 
 ## 不在范围内

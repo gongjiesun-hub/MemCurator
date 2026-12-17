@@ -21,12 +21,11 @@ def parse_json_response(content: str) -> dict[str, Any] | None:
         text = text.strip("`").strip()
         if text.lower().startswith("json"):
             text = text[4:].lstrip()
-    for candidate in (text,):
-        try:
-            parsed = json.loads(candidate)
-            return parsed if isinstance(parsed, dict) else None
-        except Exception:
-            pass
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        parsed = None
     start, end = text.find("{"), text.rfind("}")
     if start != -1 and end > start:
         try:
@@ -52,7 +51,7 @@ class LLMClient:
         system: str,
         user: str,
         model: str | None = None,
-        timeout: int | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any] | None:
         if not self.enabled:
             return None

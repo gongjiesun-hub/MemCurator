@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.ids import make_dedup_key, sha256_text
 from app.db.models import Edge, Item, Profile
+from app.services.embedding.client import embedding
 from app.services.ingest.indexer import tokenize
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ async def _upsert_trait(
         status="active",
         observed_at=now,
         recorded_at=now,
+        valid_from=now,
         source_refs=source_refs,
         content_hash=sha256_text(str(atom.get("content", ""))),
         dedup_key=make_dedup_key(
@@ -73,6 +75,7 @@ async def _upsert_trait(
         ),
         search_tsv=func.to_tsvector("simple", tokenize(str(atom.get("content", "")))),
         embedding=embedding_vec,
+        embedding_model=embedding.model_id if embedding_vec is not None else None,
     )
     session.add(trait)
     await session.flush()
@@ -162,12 +165,14 @@ async def insert_atom(
         status="active",
         observed_at=now,
         recorded_at=now,
+        valid_from=now,
         content_hash=content_hash,
         dedup_key=dedup_key,
         source_refs=source_refs,
         supersedes_id=old_id,
         search_tsv=func.to_tsvector("simple", tokenize(str(atom.get("content", "")))),
         embedding=embedding_vec,
+        embedding_model=embedding.model_id if embedding_vec is not None else None,
         extractor_version="fallback-v1",
     )
     session.add(item)

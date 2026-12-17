@@ -12,6 +12,11 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+
+class EmbeddingError(RuntimeError):
+    """Remote embedding failed; callers must not silently mix vector spaces."""
+
+
 _TOKEN_RE = re.compile(r"[\w一-鿿]+")
 
 
@@ -39,6 +44,12 @@ class EmbeddingClient:
     def dim(self) -> int:
         return settings.embedding_dim
 
+    @property
+    def model_id(self) -> str:
+        if not self.enabled:
+            return f"local-hash-{self.dim}"
+        return settings.embedding_model or "unknown-embedding"
+
     async def embed(self, texts: list[str]) -> list[list[float]]:
         if not self.enabled:
             return [hash_embedding(text) for text in texts]
@@ -51,10 +62,20 @@ class EmbeddingClient:
                 )
                 resp.raise_for_status()
                 data = sorted(resp.json()["data"], key=lambda item: item.get("index", 0))
-                return [item["embedding"] for item in data]
+                vectors = [item["embedding"] for item in data]
         except Exception as exc:
-            logger.warning("embedding failed, falling back to hash: %s", exc)
-            return [hash_embedding(text) for text in texts]
+            logger.error("remote embedding failed: %s", exc)
+            raise EmbeddingError(f"embedding request failed: {exc}") from exc
+        if len(vectors) != len(texts):
+            raise EmbeddingError(
+                f"embedding count mismatch: expected {len(texts)}, got {len(vectors)}"
+            )
+        for vector in vectors:
+            if len(vector) != self.dim:
+                raise EmbeddingError(
+                    f"embedding dimension mismatch: expected {self.dim}, got {len(vector)}"
+                )
+        return vectors
 
     async def embed_one(self, text: str) -> list[float]:
         return (await self.embed([text]))[0]

@@ -44,7 +44,9 @@ class JEVClient:
             return False
         return bool(self.base_url and self.api_key and self.model)
 
-    async def judge(self, query: str, evidence: list[dict]) -> dict[str, Any] | None:
+    async def judge(
+        self, query: str, evidence: list[dict], timeout: float | None = None
+    ) -> dict[str, Any] | None:
         if not self.enabled or not evidence:
             return None
         prompt = (
@@ -63,7 +65,8 @@ class JEVClient:
         if settings.llm_json_mode:
             payload["response_format"] = {"type": "json_object"}
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            call_timeout = min(self.timeout, timeout) if timeout is not None else self.timeout
+            async with httpx.AsyncClient(timeout=max(0.2, call_timeout)) as client:
                 resp = await client.post(
                     f"{self.base_url}/chat/completions",
                     headers={"Authorization": f"Bearer {self.api_key}"},

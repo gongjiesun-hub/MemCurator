@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     memcurator_api_key: str = "change_me"
+    memcurator_api_keys: str = ""
     default_tenant: str = "default"
     default_timezone: str = "Asia/Shanghai"
 
@@ -80,6 +81,10 @@ class Settings(BaseSettings):
     feature_themes: bool = False
     feature_playbooks: bool = False
     feature_local_mirror: bool = False
+    decay_s0_days: int = 7
+    decay_archive_threshold: float = 0.15
+    decay_archive_min_days: int = 90
+    decay_min_importance: float = 0.4
 
     quota_user_daily_tokens: int = 50000
     quota_tenant_daily_tokens: int = 500000

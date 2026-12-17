@@ -35,7 +35,7 @@ def clean_messages(messages: list[MessageIn], sensitivity: str = "normal") -> li
             content = content[:12000]
         ts = from_unix_ms(message.timestamp) if message.timestamp else None
         text_for_time = content
-        mentions = parse_time_mentions(text_for_time, ts or datetime.now(UTC))
+        mentions = parse_time_mentions(text_for_time, ts if ts is not None else datetime.now(UTC))
         key = message.message_id or sha256_text(
             f"{message.role}|{content}|{message.timestamp or ''}"
         )

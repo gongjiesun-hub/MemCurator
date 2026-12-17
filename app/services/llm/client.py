@@ -12,6 +12,31 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+def parse_json_response(content: str) -> dict[str, Any] | None:
+    """Parse a JSON object from a model response, tolerating code fences."""
+    if not isinstance(content, str):
+        return None
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.strip("`").strip()
+        if text.lower().startswith("json"):
+            text = text[4:].lstrip()
+    for candidate in (text,):
+        try:
+            parsed = json.loads(candidate)
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            pass
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(text[start : end + 1])
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+    return None
+
+
 class LLMClient:
     def __init__(self):
         self.base_url = (settings.llm_base_url or "").rstrip("/")
@@ -50,7 +75,7 @@ class LLMClient:
                 )
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
-                return json.loads(content)
+                return parse_json_response(content)
         except Exception as exc:
             logger.warning("llm chat failed: %s", exc)
             return None

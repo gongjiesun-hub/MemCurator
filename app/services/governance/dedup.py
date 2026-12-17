@@ -22,6 +22,7 @@ async def _upsert_trait(
     user_id: str,
     atom: dict,
     source_refs: list[dict],
+    scenario: str = "chat",
     embedding_vec: list[float] | None = None,
 ) -> Item:
     trait_key = atom.get("fact_key") or f"{atom.get('kind')}:{str(atom.get('title', ''))[:30]}"
@@ -50,7 +51,7 @@ async def _upsert_trait(
         user_id=user_id,
         level=2,
         kind="profile_trait",
-        scenario=atom.get("scenario", "chat"),
+        scenario=scenario,
         title=str(atom.get("title", ""))[:80],
         content=str(atom.get("content", "")),
         structured={"trait_key": trait_key},
@@ -184,6 +185,7 @@ async def insert_atom(
             user_id=user_id,
             atom=atom,
             source_refs=source_refs,
+            scenario=scenario,
             embedding_vec=embedding_vec,
         )
     return item
@@ -248,14 +250,18 @@ async def render_profile(session: AsyncSession, tenant_id: str, user_id: str) ->
             ).order_by(Item.importance.desc()).limit(30)
         )
     ).scalars().all()
-    if not traits:
-        return
-    content = "\n".join(f"- {t.content}" for t in traits)
     profile = (
         await session.execute(
             select(Profile).where(Profile.tenant_id == tenant_id, Profile.user_id == user_id)
         )
     ).scalar_one_or_none()
+    if not traits:
+        if profile:
+            profile.version += 1
+            profile.content = ""
+            profile.trait_ids = []
+        return
+    content = "\n".join(f"- {t.content}" for t in traits)
     if profile:
         profile.version += 1
         profile.content = content

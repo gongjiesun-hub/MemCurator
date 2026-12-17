@@ -43,6 +43,7 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
                 select(Evidence)
                 .where(
                     Evidence.tenant_id == window.tenant_id,
+                    Evidence.user_id == window.user_id,
                     Evidence.session_id == window.session_id,
                     Evidence.seq >= window.start_seq,
                     Evidence.seq <= window.end_seq,
@@ -66,12 +67,17 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
         ).scalar_one_or_none()
         scenario = session_row.scenario if session_row else "chat"
 
-        atoms = await extract_atoms(
-            [
-                {"role": e.role, "content": e.content, "message_id": e.message_id}
-                for e in evidence
-            ],
-            scenario=scenario,
+        safe_evidence = [e for e in evidence if not getattr(e, "instructional", False)]
+        atoms = (
+            await extract_atoms(
+                [
+                    {"role": e.role, "content": e.content, "message_id": e.message_id}
+                    for e in safe_evidence
+                ],
+                scenario=scenario,
+            )
+            if safe_evidence
+            else []
         )
 
         job.stage = "write"
@@ -79,7 +85,7 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
         for atom in atoms:
             quote = str(atom.get("evidence_quote") or "")
             refs = []
-            for e in evidence:
+            for e in safe_evidence:
                 if quote and (quote in e.content or e.content in quote):
                     refs.append(
                         {
@@ -90,13 +96,20 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
                         }
                     )
             if not refs:
-                refs = [
-                    {
-                        "type": "l1",
-                        "id": str(evidence[0].id),
-                        "quote": quote or evidence[0].content[:200],
-                    }
-                ]
+                atom_content = str(atom.get("content") or "")
+                for e in safe_evidence:
+                    if atom_content and (atom_content in e.content or e.content in atom_content):
+                        refs.append(
+                            {
+                                "type": "l1",
+                                "id": str(e.id),
+                                "message_id": e.message_id,
+                                "quote": quote or e.content[:200],
+                            }
+                        )
+            if not refs:
+                logger.warning("skip atom without matching L1 evidence: %s", atom.get("title"))
+                continue
             try:
                 atom_vec = await embedding.embed_one(str(atom.get("content", "")))
             except Exception:
@@ -118,10 +131,10 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
             created += 1
 
         # L3 episode: summary is extractive by default; LLM can replace later.
-        if settings.feature_episode and evidence:
-            user_msgs = [e.content for e in evidence if e.role == "user"]
+        if settings.feature_episode and safe_evidence:
+            user_msgs = [e.content for e in safe_evidence if e.role == "user"]
             title = (user_msgs[0][:80] if user_msgs else "会话片段")
-            summary = "\n".join(e.content for e in evidence)[:2000]
+            summary = "\n".join(e.content for e in safe_evidence)[:2000]
             episode_key = f"{window.session_id}:{window.start_seq}-{window.end_seq}"
             exists = (
                 await session.execute(
@@ -146,14 +159,14 @@ async def process_window(session: AsyncSession, job_id: str) -> bool:
                     end_seq=window.end_seq,
                     title=title,
                     summary=summary,
-                    key_facts=[e.content[:200] for e in evidence if e.role == "user"][:10],
+                    key_facts=[e.content[:200] for e in safe_evidence if e.role == "user"][:10],
                     topics=[],
                     entities=[],
                     importance=0.5,
                     confidence=0.6,
                     embedding=vec,
-                    started_at=evidence[0].occurred_at or evidence[0].created_at,
-                    ended_at=evidence[-1].occurred_at or evidence[-1].created_at,
+                    started_at=safe_evidence[0].occurred_at or safe_evidence[0].created_at,
+                    ended_at=safe_evidence[-1].occurred_at or safe_evidence[-1].created_at,
                     search_tsv=func.to_tsvector("simple", tokenize(summary)),
                 )
                 session.add(episode)

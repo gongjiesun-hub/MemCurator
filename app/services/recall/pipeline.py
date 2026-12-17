@@ -106,6 +106,7 @@ async def run_search(
     session: AsyncSession, req: SearchRequest, tenant_id: str
 ) -> SearchResponse:
     started = time.perf_counter()
+    top_k = min(max(int(req.top_k), 1), 100)
     query = _normalize_text(req.query)
     retrieval_query = query
     if req.options:
@@ -130,9 +131,24 @@ async def run_search(
     )
     merged = rrf_fuse(channels)
     rrf_pool = merged[: settings.multi_hop_rerank_pool]
+    for candidate in rrf_pool:
+        candidate["final_score"] = _final_score(candidate)
     reranked_pool = _rerank_candidates(rrf_pool)
+    stage1_episode_sources = await _resolve_episode_sources(
+        session, tenant_id, req.user_id, reranked_pool
+    )
+    reranked_pool = dedup_candidates(
+        reranked_pool,
+        episode_sources=stage1_episode_sources,
+        similarity=settings.recall_dedup_similarity,
+    )
+    reranked_pool = sorted(
+        reranked_pool, key=lambda x: float(x.get("final_score") or 0.0), reverse=True
+    )
     stage1_candidates = reranked_pool[: settings.multi_hop_seed_topk]
-    merged = stage1_candidates
+    final_pool_limit = max(settings.multi_hop_seed_topk, top_k)
+    stage1_final_candidates = reranked_pool[:final_pool_limit]
+    merged = stage1_final_candidates
 
     profile = await get_profile(session, tenant_id, req.user_id)
     hops = 1
@@ -203,26 +219,24 @@ async def run_search(
                     h2_pool = h2_ranked[: settings.multi_hop_hop2_pool]
                     h2 = h2_pool[: settings.multi_hop_result_topk]
                     hops = 2
-                    merged = rrf_fuse({"stage1": stage1_candidates, "hop2": h2})
+                    merged = rrf_fuse({"stage1": stage1_final_candidates, "hop2": h2})
 
     # Cross-layer dedup: same-fact L2/L3 records pointing to the same L1 source
     # are collapsed into the L1 evidence; unrelated facts sharing a source stay.
     candidate_pool_count = len(merged)
     for candidate in merged:
         candidate["final_score"] = _final_score(candidate)
-    episode_sources = await _resolve_episode_sources(session, tenant_id, req.user_id, merged)
+    # hop2 only adds L1/L2 candidates, so the episode provenance map built for
+    # the first-stage pool still covers all episode candidates here.
     merged = dedup_candidates(
         merged,
-        episode_sources=episode_sources,
+        episode_sources=stage1_episode_sources,
         similarity=settings.recall_dedup_similarity,
     )
     ranked = sorted(merged, key=lambda x: x["final_score"], reverse=True)
 
-    getattr(req.filters, "levels", None)
     if req.filters.levels:
-        ranked = [c for c in ranked if int(c.get("level") or 1) in req.filters.levels] or ranked
-
-    top_k = min(max(int(req.top_k), 1), 100)
+        ranked = [c for c in ranked if int(c.get("level") or 1) in req.filters.levels]
     budget_limit = req.recall_options.budget_tokens
     if budget_limit is not None:
         budget_limit = max(
@@ -270,6 +284,8 @@ async def run_search(
         and not planner_info.get("sufficient", True)
     ):
         data = []
+        selected = []
+        used_tokens = 0
     abstained = not data
     reason = "no_supporting_evidence" if abstained else None
     profile_meta = None
@@ -306,7 +322,6 @@ async def run_search(
             "multi_hop": hops > 1,
             "jev": jev_verdict,
             "planner": planner,
-            "after_plan": None,
             "latency_ms": latency_ms,
             "degraded": False,
         },

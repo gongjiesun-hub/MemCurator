@@ -1,13 +1,13 @@
 """Lightweight JEV-style evidence sufficiency gate for the second retrieval stage."""
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
 import httpx
 
 from app.core.config import settings
+from app.services.llm.client import parse_json_response
 from app.services.recall.gap import build_evidence_digest
 
 logger = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ class JEVClient:
                 )
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
-                result = json.loads(content)
+                result = parse_json_response(content)
         except Exception as exc:
             logger.warning("jev judge failed: %s", exc)
             return None

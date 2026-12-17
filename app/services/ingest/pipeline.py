@@ -84,6 +84,8 @@ async def add_messages(
             )
             session.add(session_row)
             await session.flush()
+        elif session_row.user_id != req.user_id:
+            raise ValueError("session_id belongs to another user")
 
         duplicates = 0
         added_tokens = 0
@@ -93,6 +95,7 @@ async def add_messages(
                 await session.execute(
                     select(Evidence.id).where(
                         Evidence.tenant_id == tenant_id,
+                        Evidence.user_id == req.user_id,
                         Evidence.session_id == req.session_id,
                         Evidence.message_key == msg["message_key"],
                     )

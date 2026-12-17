@@ -528,7 +528,7 @@ def recall_flow():
     )
     d.arrow([(cx, 368), (cx, 400)])
 
-    d.numbered_card(mx, 400, mw, 76, 3, "候选融合与重排", "RRF 取 Top 50，启发式重排取 Top 15 送判定", accent=BLUE, title_size=19, body_size=14)
+    d.numbered_card(mx, 400, mw, 76, 3, "候选融合与重排", "RRF 取 Top 50，跨层去重并重排取 Top 15 送判定", accent=BLUE, title_size=19, body_size=14)
     d.arrow([(cx, 476), (cx, 508)])
 
     d.numbered_card(

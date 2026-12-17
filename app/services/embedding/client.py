@@ -50,7 +50,7 @@ class EmbeddingClient:
                     json={"model": settings.embedding_model, "input": texts},
                 )
                 resp.raise_for_status()
-                data = resp.json()["data"]
+                data = sorted(resp.json()["data"], key=lambda item: item.get("index", 0))
                 return [item["embedding"] for item in data]
         except Exception as exc:
             logger.warning("embedding failed, falling back to hash: %s", exc)
